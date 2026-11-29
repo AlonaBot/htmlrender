@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;background:#f5f2e9;color:#163e35;font-family:"PingFang SC",sans-serif}
+.page{padding:42px 48px 32px}.eyebrow{font:12px Menlo,monospace;letter-spacing:3px;color:#637c70}
+.rule{height:1px;background:#b8c1ad;margin:22px 0 30px}.title{font-size:58px;line-height:1.2;font-weight:700;letter-spacing:-2px;margin:0 0 22px}
+.title span{color:#a27930}.intro{font-size:18px;line-height:1.8;color:#536a5d;margin:0 0 28px;max-width:580px}
+.panel{background:#173e35;border-radius:18px;padding:28px 30px;color:#f8f4e6}.panel-label{font-size:12px;letter-spacing:2px;color:#d8bc7a}
+.flow{display:flex;align-items:center;gap:17px;margin-top:23px;font:19px Menlo,monospace}.arrow{color:#c5ac6c}.node{padding:12px 16px;border:1px solid #547363;border-radius:8px}
+.features{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:30px 0}.feature{border-top:2px solid #b99c59;padding-top:13px}.feature strong{display:block;font-size:20px;margin-bottom:7px}.feature p{font-size:14px;line-height:1.7;color:#5a6f61;margin:0}
+.footer{display:flex;justify-content:space-between;border-top:1px solid #b8c1ad;padding-top:18px;font:11px Menlo,monospace;letter-spacing:1px;color:#657868}
+</style></head><body><div class="page">
+<div class="eyebrow">T2I / FIELD NOTES — 001</div><div class="rule"></div>
+<h1 class="title">把信息，<br><span>变成一张图。</span></h1>
+<p class="intro">同一个 Go SDK，两种渲染引擎。<br>从插件里的一个请求，到可以直接发送的清晰图片。</p>
+<div class="panel"><div class="panel-label">ONE SERVICE · SHARED BY EVERY PLUGIN</div><div class="flow"><div class="node">HTML / MD</div><div class="arrow">→</div><div class="node">T2I</div><div class="arrow">→</div><div class="node">PNG / JPEG</div></div></div>
+<div class="features"><div class="feature"><strong>轻量静态渲染</strong><p>Blitz 负责 HTML 与 CSS。<br>中文、长文、卡片，直接生成。</p></div><div class="feature"><strong>完整浏览器能力</strong><p>Chromium 处理脚本页面。<br>浏览器驻留，任务上下文独立。</p></div></div>
+<div class="footer"><span>GO LIBRARY / CLI / HTTP</span><span>2026.11 · MVP</span></div>
+</div></body></html>

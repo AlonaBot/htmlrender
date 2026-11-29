@@ -1,0 +1,8 @@
+id: htmlrender
+name: HTML Render
+version: 0.1.0
+author: AlonaBot
+description: Shared connection settings for the HTML rendering service
+source: github.com/AlonaBot/htmlrender
+role: plugin
+sleep_capable: true

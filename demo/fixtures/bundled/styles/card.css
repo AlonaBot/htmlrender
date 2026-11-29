@@ -1,0 +1,7 @@
+@font-face {font-family:CardSans;src:url("../fonts/Roboto.ttf") format("truetype");font-weight:100 900;font-display:block}
+*{box-sizing:border-box}body{margin:40px;background:transparent;color:#163e32;font-family:CardSans,"PingFang SC","Noto Sans CJK SC",sans-serif}
+#card{width:640px;height:460px;padding:28px 32px;background:#f4f0e6;border:1px solid #d4d9c8;border-radius:24px}
+header{display:flex;justify-content:space-between;align-items:center;padding-bottom:20px;border-bottom:1px solid #d4d9c8}.eyebrow,.edition{margin:0;font-size:10px;line-height:16px;letter-spacing:1.5px;font-weight:600}.edition{color:#798372;letter-spacing:1px}
+.identity{display:flex;gap:22px;align-items:center;margin:24px 0}.avatar{width:80px;height:80px}.identity .eyebrow{color:#7b835f;font-size:9px;letter-spacing:1px}h1{font-size:34px;line-height:44px;margin:3px 0;font-weight:600;letter-spacing:2px}.subtitle{font-size:13px;line-height:22px;margin:0;color:#62735e}
+.landscape{height:142px;border-radius:14px;background:#d9e4cd url("../images/landscape.svg") center/cover no-repeat}
+footer{display:flex;align-items:center;gap:36px;margin-top:23px}footer div{display:flex;flex-direction:column}footer strong{font-size:27px;line-height:30px;font-weight:500}footer span{font-size:10px;line-height:18px;color:#71806c}footer p{margin:0 0 0 auto;text-align:right;font-size:10px;line-height:18px;letter-spacing:1px}footer p span{letter-spacing:0}

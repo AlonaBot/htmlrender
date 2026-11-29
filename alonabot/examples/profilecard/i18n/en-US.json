@@ -1,0 +1,7 @@
+{
+  "config": {
+    "engine": {
+      "description": "Rendering engine"
+    }
+  }
+}

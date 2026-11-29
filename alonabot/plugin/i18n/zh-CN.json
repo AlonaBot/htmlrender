@@ -1,0 +1,10 @@
+{
+  "config": {
+    "endpoint": {
+      "description": "渲染服务地址"
+    },
+    "token": {
+      "description": "渲染服务访问凭据"
+    }
+  }
+}

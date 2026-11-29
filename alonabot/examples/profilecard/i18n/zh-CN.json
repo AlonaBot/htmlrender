@@ -1,0 +1,12 @@
+{
+  "config": {
+    "engine": {
+      "description": "渲染引擎"
+    }
+  },
+  "commands": {
+    "profile": {
+      "description": "生成资料卡"
+    }
+  }
+}

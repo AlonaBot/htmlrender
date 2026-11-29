@@ -1,0 +1,290 @@
+// Package chromium 通过 CDP 管理共享浏览器及每次渲染的独立上下文。
+package chromium
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"image"
+	"image/png"
+	"math"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/AlonaBot/htmlrender"
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/fetch"
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+)
+
+type Backend struct {
+	ctx             context.Context
+	cancel          context.CancelFunc
+	allocatorCancel context.CancelFunc
+	closeOnce       sync.Once
+	closeErr        error
+}
+
+// Factory 使多个并行任务槽共享同一个 browser；每个任务仍使用独立页面。
+func Factory(executable string) func() (t2i.Backend, error) {
+	var once sync.Once
+	var backend t2i.Backend
+	var err error
+	return func() (t2i.Backend, error) {
+		once.Do(func() { backend, err = New(executable) })
+		return backend, err
+	}
+}
+
+func New(executable string) (t2i.Backend, error) {
+	options := append([]chromedp.ExecAllocatorOption{}, chromedp.DefaultExecAllocatorOptions[:]...)
+	if executable != "" {
+		options = append(options, chromedp.ExecPath(executable))
+	}
+	allocator, allocatorCancel := chromedp.NewExecAllocator(context.Background(), options...)
+	root, cancel := chromedp.NewContext(allocator)
+	if err := chromedp.Do(root); err != nil {
+		cancel()
+		allocatorCancel()
+		return nil, err
+	}
+	return &Backend{ctx: root, cancel: cancel, allocatorCancel: allocatorCancel}, nil
+}
+
+var headTag = regexp.MustCompile(`(?i)<head(?:\s[^>]*)?>`)
+
+// cdproto 的 RGBA.A 使用 omitzero；这里保留显式 alpha=0，避免协议默认变成 1。
+type backgroundParams struct {
+	Color backgroundColor `json:"color"`
+}
+type backgroundColor struct {
+	R int     `json:"r"`
+	G int     `json:"g"`
+	B int     `json:"b"`
+	A float64 `json:"a"`
+}
+
+func withBase(markup, base string) string {
+	if base == "" {
+		return markup
+	}
+	tag := `<base href="` + html.EscapeString(base) + `">`
+	if location := headTag.FindStringIndex(markup); location != nil {
+		return markup[:location[1]] + tag + markup[location[1]:]
+	}
+	return "<!doctype html><head>" + tag + "</head>" + markup
+}
+
+func (b *Backend) Render(ctx context.Context, doc t2i.Document) (image.Image, error) {
+	documentURL := url.URL{Scheme: "http", Host: "127.0.0.1", Path: "/__t2i__/" + rand.Text() + ".html"}
+	fileSource := false
+	navigationURL := documentURL.String()
+	if doc.BaseURL != "" {
+		base, err := url.Parse(doc.BaseURL)
+		if err != nil {
+			return nil, err
+		}
+		// file 资源需要 file 页面来源；about:blank 的不透明来源会拦截它们。
+		if base.Scheme == "file" {
+			navigationURL = base.String()
+			fileSource = true
+		} else if base.Scheme == "http" || base.Scheme == "https" {
+			documentURL.Scheme, documentURL.Host = base.Scheme, base.Host
+			navigationURL = documentURL.String()
+		}
+	}
+	tab, cancel := chromedp.NewContext(b.ctx, chromedp.WithNewBrowserContext())
+	defer cancel()
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	loading, endLoading := context.WithTimeout(tab, time.Duration(doc.Options.ResourceTimeoutMS)*time.Millisecond)
+	defer endLoading()
+	var mu sync.Mutex
+	var failures []string
+	resourceError := func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(failures) == 0 {
+			return nil
+		}
+		return errors.New(strings.Join(failures, "\n"))
+	}
+	requests := make(map[network.RequestID]string)
+	resourceTypes := make(map[network.RequestID]network.ResourceType)
+	if err := chromedp.Listen(loading, func(event any) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch event := event.(type) {
+		case *fetch.EventRequestPaused:
+			// CDP 事件回调运行在消息循环内；命令必须由另一个 goroutine 发出。
+			go func() {
+				_, err := cdp.Call(loading, chromedp.FromContext(loading).Target, fetch.FulfillRequest, fetch.FulfillRequestParams{RequestID: event.RequestID, ResponseCode: 200, ResponseHeaders: []*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html; charset=utf-8"}}, Body: []byte(withBase(doc.HTML, doc.BaseURL))})
+				if err != nil {
+					mu.Lock()
+					failures = append(failures, "provide HTML document: "+err.Error())
+					mu.Unlock()
+				}
+			}()
+		case *network.EventRequestWillBeSent:
+			requests[event.RequestID] = event.Request.URL
+			resourceTypes[event.RequestID] = event.Type
+		case *network.EventLoadingFailed:
+			// 标签页图标等 Other 资源只影响浏览器界面，截图的依赖由具体类型记录。
+			if event.Type == network.ResourceTypeOther {
+				return
+			}
+			detail := event.ErrorText
+			if event.BlockedReason != "" {
+				detail += "; blocked: " + string(event.BlockedReason)
+			}
+			if event.CorsErrorStatus != nil {
+				detail += fmt.Sprintf("; CORS: %+v", event.CorsErrorStatus)
+			}
+			failures = append(failures, fmt.Sprintf("%s: %s", requests[event.RequestID], detail))
+		case *network.EventResponseReceived:
+			if event.Type == network.ResourceTypeOther {
+				return
+			}
+			if event.Response.Status >= 400 {
+				failures = append(failures, fmt.Sprintf("HTTP %d for %s", event.Response.Status, event.Response.URL))
+			}
+		case *network.EventResponseReceivedExtraInfo:
+			if resourceTypes[event.RequestID] == network.ResourceTypeOther {
+				return
+			}
+			if event.StatusCode >= 400 {
+				failures = append(failures, fmt.Sprintf("HTTP %d for %s", event.StatusCode, requests[event.RequestID]))
+			}
+		case *runtime.EventExceptionThrown:
+			detail := event.ExceptionDetails.Text
+			if event.ExceptionDetails.Exception != nil {
+				detail += ": " + event.ExceptionDetails.Exception.Description
+			}
+			failures = append(failures, "JavaScript: "+detail)
+		}
+	}); err != nil {
+		return nil, err
+	}
+	if err := chromedp.Do(loading,
+		chromedp.EmulateViewport(int64(doc.Options.Width), int64(doc.Options.Height), chromedp.EmulateScale(doc.Options.DPR)),
+		chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
+			_, err := cdp.Call(ctx, target, network.Enable, network.EnableParams{})
+			if err != nil {
+				return err
+			}
+			if !fileSource {
+				// 拦截唯一的主文档地址；子资源由浏览器正常加载。
+				_, err = cdp.Call(ctx, target, fetch.Enable, fetch.EnableParams{Patterns: []*fetch.RequestPattern{{URLPattern: navigationURL, ResourceType: network.ResourceTypeDocument}}})
+				if err != nil {
+					return err
+				}
+			}
+			if doc.Options.OmitBackground {
+				command := cdp.Command[backgroundParams, cdp.Empty]{Method: emulation.CommandSetDefaultBackgroundColorOverride}
+				_, err = cdp.Call(ctx, target, command, backgroundParams{})
+			}
+			return err
+		}),
+	); err != nil {
+		return nil, err
+	}
+	err := chromedp.Do(loading, chromedp.Navigate(navigationURL))
+	if err != nil {
+		return nil, errors.Join(err, resourceError())
+	}
+	if fileSource {
+		_, err = chromedp.Run(loading, chromedp.WaitEvent(page.LoadEventFired, nil,
+			chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
+				tree, err := cdp.Call(ctx, target, page.GetFrameTree, cdp.Empty{})
+				if err != nil {
+					return err
+				}
+				_, err = cdp.Call(ctx, target, page.SetDocumentContent, page.SetDocumentContentParams{FrameID: tree.FrameTree.Frame.ID, HTML: withBase(doc.HTML, doc.BaseURL)})
+				return err
+			})))
+		if err != nil {
+			return nil, errors.Join(err, resourceError())
+		}
+	}
+	if doc.Options.Selector != "" {
+		if _, err := chromedp.Run(loading, chromedp.WaitReady(chromedp.CSS(doc.Options.Selector))); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, &t2i.InputError{Message: fmt.Sprintf("selector %q: %v", doc.Options.Selector, err)}
+		}
+	}
+	_, err = chromedp.Run(loading, chromedp.Evaluate[bool](`(async () => {
+ await document.fonts.ready;
+ await Promise.all(Array.from(document.images, image => image.decode().catch(error => {
+   throw new Error('image decode failed: ' + image.currentSrc + ': ' + error.message);
+ })));
+ await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+ return true;
+})()`, chromedp.EvalAwaitPromise))
+	if err != nil {
+		return nil, errors.Join(err, resourceError())
+	}
+	if err := resourceError(); err != nil {
+		return nil, err
+	}
+	var data []byte
+	if doc.Options.Selector != "" {
+		selector, err := json.Marshal(doc.Options.Selector)
+		if err != nil {
+			return nil, err
+		}
+		bounds, err := chromedp.Run(loading, chromedp.Evaluate[t2i.Rect](`(() => {
+ const rect = document.querySelector(`+string(selector)+`).getBoundingClientRect();
+ return {x: rect.x + scrollX, y: rect.y + scrollY, width: rect.width, height: rect.height};
+})()`))
+		if err != nil {
+			return nil, err
+		}
+		dpr := doc.Options.DPR
+		x, y := math.Round(bounds.X*dpr), math.Round(bounds.Y*dpr)
+		width := math.Round((bounds.X+bounds.Width)*dpr) - x
+		height := math.Round((bounds.Y+bounds.Height)*dpr) - y
+		if bounds.X < 0 || bounds.Y < 0 || width <= 0 || height <= 0 {
+			return nil, &t2i.InputError{Message: fmt.Sprintf("selector %q has no screenshot area in the document", doc.Options.Selector)}
+		}
+		data, err = chromedp.Run(tab, chromedp.Action[[]byte](func(ctx context.Context, target *chromedp.Target) ([]byte, error) {
+			capture, err := cdp.Call(ctx, target, page.CaptureScreenshot, page.CaptureScreenshotParams{
+				Clip:                  &page.Viewport{X: x / dpr, Y: y / dpr, Width: width / dpr, Height: height / dpr, Scale: 1},
+				CaptureBeyondViewport: new(true), FromSurface: new(true), Format: page.CaptureScreenshotFormatPng,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return capture.Data, nil
+		}))
+	} else if doc.Options.FullPage == nil || *doc.Options.FullPage {
+		data, err = chromedp.Run(tab, chromedp.FullScreenshot(100))
+	} else {
+		data, err = chromedp.Run(tab, chromedp.CaptureScreenshot())
+	}
+	if err != nil {
+		return nil, err
+	}
+	return png.Decode(bytes.NewReader(data))
+}
+
+func (b *Backend) Close() error {
+	b.closeOnce.Do(func() {
+		b.closeErr = chromedp.Cancel(b.ctx)
+		b.cancel()
+		b.allocatorCancel()
+	})
+	return b.closeErr
+}

@@ -1,0 +1,10 @@
+{
+  "config": {
+    "endpoint": {
+      "description": "Rendering service URL"
+    },
+    "token": {
+      "description": "Rendering service bearer token"
+    }
+  }
+}
