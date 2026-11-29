@@ -8,7 +8,7 @@ import "embed"
 //go:embed card.html
 var HTML string
 
-// Files 保留素材的相对目录，供 t2i.AssetsFromFS 读取。
+// Files 保留素材的相对目录，供 htmlrender.AssetsFromFS 读取。
 //
 //go:embed styles fonts images
 var Files embed.FS

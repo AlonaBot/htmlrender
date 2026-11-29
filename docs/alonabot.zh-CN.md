@@ -17,14 +17,14 @@ alonabot check ./sdk/alonabot/plugin
 ## 在自己的插件中调用
 
 ```fish
-go get github.com/AlonaBot/htmlrender@main
+go get github.com/AlonaBot/htmlrender/sdk/alonabot@main
 ```
 
 ```go
 import (
     "github.com/AlonaBot/AlonaBot/sdk"
     "github.com/AlonaBot/AlonaBot/sdk/media"
-    t2i "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
     render "github.com/AlonaBot/htmlrender/sdk/alonabot"
 )
 
@@ -34,10 +34,10 @@ p.Command("card").Handle(func(c *sdk.Context) error {
         return err
     }
     defer connection.Close()
-    result, err := connection.Render(c, t2i.Request{
+    result, err := connection.Render(c, htmlrender.Request{
         HTML: `<article id="card">来自插件的卡片</article>`,
-        Engine: t2i.Chromium,
-        Options: t2i.Options{Selector: "#card"},
+        Engine: htmlrender.Chromium,
+        Options: htmlrender.Options{Selector: "#card"},
     })
     if err != nil {
         return err

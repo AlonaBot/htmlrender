@@ -18,7 +18,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/AlonaBot/htmlrender"
+	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 )
 
 // Config 指定可选的持久化图片目录与 Bearer 凭据。
@@ -29,14 +29,14 @@ type Config struct {
 
 // API 为共享渲染器提供 HTTP 入口。
 type API struct {
-	renderer *t2i.Renderer
+	renderer *htmlrender.Renderer
 	dataDir  string
 	mux      *http.ServeMux
 	token    string
 }
 
 // New 注册通用渲染、AstrBot 和健康检查入口。
-func New(renderer *t2i.Renderer, config Config) (*API, error) {
+func New(renderer *htmlrender.Renderer, config Config) (*API, error) {
 	a := &API{renderer: renderer, dataDir: config.DataDir, mux: http.NewServeMux(), token: config.Token}
 	a.mux.HandleFunc("POST /v1/render", a.render)
 	a.mux.HandleFunc("POST /text2img/generate", a.generate)
@@ -61,16 +61,16 @@ func decode(r *http.Request, target any) error {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
-		return &t2i.InputError{Message: err.Error()}
+		return &htmlrender.InputError{Message: err.Error()}
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return &t2i.InputError{Message: "request must contain one JSON object"}
+		return &htmlrender.InputError{Message: "request must contain one JSON object"}
 	}
 	return nil
 }
 
 func (a *API) render(w http.ResponseWriter, r *http.Request) {
-	var request t2i.Request
+	var request htmlrender.Request
 	if err := decode(r, &request); err != nil {
 		writeError(w, err)
 		return
@@ -84,7 +84,7 @@ func (a *API) render(w http.ResponseWriter, r *http.Request) {
 }
 
 type astrOptions struct {
-	t2i.Options
+	htmlrender.Options
 	ScaleLevel string   `json:"device_scale_factor_level,omitempty"`
 	Scale      string   `json:"scale,omitempty"`
 	Timeout    *float64 `json:"timeout,omitempty"`
@@ -110,12 +110,12 @@ func (a *API) generate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if request.Template != nil || request.TemplateName != nil || request.TemplateData != nil {
-		writeError(w, &t2i.InputError{Message: "render templates in the caller and submit html"})
+		writeError(w, &htmlrender.InputError{Message: "render templates in the caller and submit html"})
 		return
 	}
 	if request.JSON {
 		if a.dataDir == "" {
-			writeError(w, &t2i.InputError{Message: "json=true requires a configured data directory"})
+			writeError(w, &htmlrender.InputError{Message: "json=true requires a configured data directory"})
 			return
 		}
 		if err := os.MkdirAll(a.dataDir, 0700); err != nil {
@@ -133,7 +133,7 @@ func (a *API) generate(w http.ResponseWriter, r *http.Request) {
 		case "ultra":
 			opts.DPR = 1.8
 		default:
-			writeError(w, &t2i.InputError{Message: "unknown device_scale_factor_level"})
+			writeError(w, &htmlrender.InputError{Message: "unknown device_scale_factor_level"})
 			return
 		}
 	}
@@ -143,21 +143,21 @@ func (a *API) generate(w http.ResponseWriter, r *http.Request) {
 			opts.DPR = 1
 		case "device":
 		default:
-			writeError(w, &t2i.InputError{Message: "scale must be css or device"})
+			writeError(w, &htmlrender.InputError{Message: "scale must be css or device"})
 			return
 		}
 	}
 	ctx := r.Context()
 	if timeout := request.Options.Timeout; timeout != nil {
 		if *timeout <= 0 || *timeout > float64((1<<63-1)/int64(time.Millisecond)) {
-			writeError(w, &t2i.InputError{Message: "timeout must be positive milliseconds within duration range"})
+			writeError(w, &htmlrender.InputError{Message: "timeout must be positive milliseconds within duration range"})
 			return
 		}
 		var cancel func()
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(*timeout*float64(time.Millisecond)))
 		defer cancel()
 	}
-	result, err := a.renderer.Render(ctx, t2i.Request{HTML: request.HTML, Markdown: request.Markdown, BaseURL: request.BaseURL, Assets: request.Assets, Engine: request.Engine, Options: opts})
+	result, err := a.renderer.Render(ctx, htmlrender.Request{HTML: request.HTML, Markdown: request.Markdown, BaseURL: request.BaseURL, Assets: request.Assets, Engine: request.Engine, Options: opts})
 	if err != nil {
 		writeError(w, err)
 		return
@@ -214,7 +214,7 @@ func (a *API) image(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, id, info.ModTime(), file)
 }
 
-func writeImage(w http.ResponseWriter, result t2i.Result) {
+func writeImage(w http.ResponseWriter, result htmlrender.Result) {
 	w.Header().Set("Content-Type", result.MediaType)
 	w.Header().Set("X-Image-Width", strconv.Itoa(result.Width))
 	w.Header().Set("X-Image-Height", strconv.Itoa(result.Height))
@@ -228,7 +228,7 @@ func writeImage(w http.ResponseWriter, result t2i.Result) {
 
 func writeError(w http.ResponseWriter, err error) {
 	status := 500
-	var input *t2i.InputError
+	var input *htmlrender.InputError
 	if errors.As(err, &input) {
 		status = 400
 	}

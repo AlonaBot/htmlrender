@@ -1,5 +1,8 @@
-// Package t2i 提供共享生命周期的 HTML/Markdown 图片渲染接口。
-package t2i
+// Package htmlrender 提供 HTML 文档的共享渲染生命周期与图片输出。
+//
+// [Request] 携带 HTML、Markdown 和随包资源，[Renderer] 通过显式登记的 [Backend]
+// 完成布局并返回 [Result]。[AssetsFromFS] 读取素材，[MarkdownHTML] 生成静态 HTML。
+package htmlrender
 
 import (
 	"bytes"
@@ -30,6 +33,7 @@ var ErrClosed = errors.New("renderer is closed")
 // InputError 表示调用方可以修正的输入错误。
 type InputError struct{ Message string }
 
+// Error 返回输入校验的完整原因。
 func (e *InputError) Error() string { return e.Message }
 
 // Rect 以 CSS 像素指定文档中的矩形。
@@ -84,7 +88,9 @@ type Document struct {
 
 // Backend 返回整页、viewport 或 Selector 指定的图像；手动裁剪和编码由 Renderer 完成。
 type Backend interface {
+	// Render 读取文档资源并返回所选页面区域的图像。
 	Render(context.Context, Document) (image.Image, error)
+	// Close 释放后端拥有的资源。
 	Close() error
 }
 
@@ -118,6 +124,7 @@ type engine struct {
 }
 
 func (e *engine) init() error {
+	// 初始化状态和资源只发布一次；失败时关闭已建立的任务槽。
 	e.once.Do(func() {
 		e.mu.Lock()
 		e.status.State = "starting"
@@ -195,6 +202,7 @@ func (r *Renderer) begin(name string) (*engine, string, error) {
 	if !ok {
 		return nil, name, &InputError{fmt.Sprintf("unknown engine %q", name)}
 	}
+	// 登记任务与关闭准入共用同一把锁，Close 开始等待后不会再加入任务。
 	r.active.Add(1)
 	return e, name, nil
 }
@@ -222,6 +230,7 @@ func (r *Renderer) Status() map[string]EngineStatus {
 
 // Render 排队取得任务槽，完成资源加载、渲染和编码后释放本次资源。
 func (r *Renderer) Render(ctx context.Context, request Request) (result Result, returnErr error) {
+	// 1. 在任务准入前完成请求校验，保留调用方传入的取消状态。
 	started := time.Now()
 	doc, err := prepare(request)
 	if err != nil {
@@ -239,6 +248,7 @@ func (r *Renderer) Render(ctx context.Context, request Request) (result Result, 
 		return Result{}, fmt.Errorf("%s initialization: %w", name, err)
 	}
 	var backend Backend
+	// 2. 排队可取消；取得任务槽后，每条退出路径都会归还它。
 	select {
 	case backend = <-e.available:
 	case <-ctx.Done():
@@ -248,6 +258,7 @@ func (r *Renderer) Render(ctx context.Context, request Request) (result Result, 
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
+	// 3. 资源服务覆盖整个后端调用；后端结束后才释放本次请求的素材。
 	if len(request.Assets) != 0 {
 		baseURL, closeAssets, err := serveAssets(request.Assets)
 		if err != nil {
@@ -263,6 +274,7 @@ func (r *Renderer) Render(ctx context.Context, request Request) (result Result, 
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
+	// 4. 统一裁剪和编码，让本地与远程调用获得相同的结果含义。
 	result, err = encode(img, doc.Options)
 	if err != nil {
 		return Result{}, err

@@ -1,3 +1,4 @@
+# 检查工程约定、真实渲染、AlonaBot 接入及 Docker 部署。
 name: Rendering and integration
 
 on:
@@ -35,9 +36,10 @@ jobs:
           cargo build --manifest-path native/blitz-c/Cargo.toml --release --locked --no-default-features --features tls-ring
       - name: Build and check the Go packages
         run: |
-          test -z "$(gofmt -l $(git ls-files '*.go'))"
+          make check
+          go vet ./...
           go test -count=1 ./...
-          go build -o bin/t2i ./cmd/t2i
+          go build -o bin/htmlrender ./cmd/htmlrender
           CGO_ENABLED=0 go build ./sdk/client ./sdk/httpapi ./sdk/backend/chromium ./sdk/alonabot/... ./internal/local
       - name: Render through both engines and HTTP, with race detection
         run: go test -race -tags integration -count=1 -v ./tests/integration
@@ -55,3 +57,26 @@ jobs:
           name: linux-amd64-renders
           path: tmp/rendered/*.png
           if-no-files-found: ignore
+
+  container:
+    name: Docker Compose real renders
+    runs-on: ubuntu-latest
+    env:
+      HTMLRENDER_TOKEN: container-integration-token
+      HTMLRENDER_TEST_ENDPOINT: http://127.0.0.1:8999
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build and start the container
+        run: docker compose -p htmlrender-ci up --build --wait
+      - name: Render and store images through the public API
+        run: CGO_ENABLED=0 go test -count=1 -tags container -run TestContainerRendering -v ./tests/integration
+      - name: Read service diagnostics
+        if: failure()
+        run: docker compose -p htmlrender-ci logs
+      - name: Remove the test project and volume
+        if: always()
+        run: docker compose -p htmlrender-ci down --volumes

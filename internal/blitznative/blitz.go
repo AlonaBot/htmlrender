@@ -20,38 +20,45 @@ import (
 	"unsafe"
 )
 
+// ErrClosed 表示原生 Context 已释放。
 var ErrClosed = errors.New("blitz: context is closed")
 
+// Error 保留原生调用名称、状态码与线程本地错误消息。
 type Error struct {
 	Op      string
 	Code    int
 	Message string
 }
 
+// Error 返回包含原生状态码的完整调用错误。
 func (e *Error) Error() string {
 	return fmt.Sprintf("blitz: %s: %s (code %d)", e.Op, e.Message, e.Code)
 }
 
+// Options 映射 C ABI 渲染参数，尺寸以 CSS 像素表示，Scale 为像素缩放。
 type Options struct {
 	Width, Height    uint32
 	Scale            float32
 	MaxHeight        uint32
 	BackgroundRGBA   uint32
-	NetTimeoutMillis uint32
+	NetTimeoutMillis uint32 // 子资源获取期限，单位为毫秒。
 	FitContentHeight bool
 	Selector         string
 }
 
+// DefaultOptions 读取当前 C ABI 定义的默认渲染参数。
 func DefaultOptions() Options {
 	d := C.blitz_render_options_default()
 	return Options{Width: uint32(d.width), Height: uint32(d.height), Scale: float32(d.scale), MaxHeight: uint32(d.max_height), BackgroundRGBA: uint32(d.background_rgba), NetTimeoutMillis: uint32(d.net_timeout_ms), FitContentHeight: d.fit_content_height != 0}
 }
 
+// Context 拥有原生指针，锁保证渲染结束前不会被 Close 释放。
 type Context struct {
 	mu  sync.RWMutex
 	ptr *C.BlitzContext
 }
 
+// New 创建原生 Context；workerThreads 为零时使用桥接的默认线程设置。
 func New(workerThreads uint32) (*Context, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -64,6 +71,7 @@ func New(workerThreads uint32) (*Context, error) {
 	return c, nil
 }
 
+// Close 释放原生 Context，重复关闭保留成功结果。
 func (c *Context) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -76,6 +84,7 @@ func (c *Context) Close() error {
 	return nil
 }
 
+// RenderHTML 渲染 HTML，将原生 RGBA 复制到 Go 内存后释放原生图像。
 func (c *Context) RenderHTML(markup, baseURL string, opts Options) (*image.RGBA, error) {
 	// 错误位于 Rust 的线程本地槽；原生调用和读取错误必须在同一 OS 线程。
 	runtime.LockOSThread()

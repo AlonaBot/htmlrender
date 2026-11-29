@@ -12,20 +12,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AlonaBot/htmlrender"
 	"github.com/AlonaBot/htmlrender/sdk/client"
+	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 	"github.com/AlonaBot/htmlrender/sdk/httpapi"
 )
 
 type pixels struct{}
 
-func (pixels) Render(context.Context, t2i.Document) (image.Image, error) {
+func (pixels) Render(context.Context, htmlrender.Document) (image.Image, error) {
 	return image.NewRGBA(image.Rect(0, 0, 3, 2)), nil
 }
 
 // 凭据覆盖所有图片入口，非法资源路径通过真实 HTTP 请求在渲染前拒绝。
 func TestBearerAndAssetBoundary(t *testing.T) {
-	r, err := t2i.New(t2i.Config{Engines: map[string]t2i.EngineConfig{t2i.Blitz: {New: func() (t2i.Backend, error) { return pixels{}, nil }}}})
+	r, err := htmlrender.New(htmlrender.Config{Engines: map[string]htmlrender.EngineConfig{htmlrender.Blitz: {New: func() (htmlrender.Backend, error) { return pixels{}, nil }}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,11 +60,11 @@ func TestBearerAndAssetBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if _, err := c.Render(context.Background(), t2i.Request{HTML: "hello"}); err != nil {
+	if _, err := c.Render(context.Background(), htmlrender.Request{HTML: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"../secret", "/secret", `C:\secret`, "nested/../secret"} {
-		_, err := c.Render(context.Background(), t2i.Request{HTML: "hello", Assets: map[string][]byte{name: []byte("secret")}})
+		_, err := c.Render(context.Background(), htmlrender.Request{HTML: "hello", Assets: map[string][]byte{name: []byte("secret")}})
 		var response *client.HTTPError
 		if !errors.As(err, &response) || response.StatusCode != 400 || !strings.Contains(response.Body, "asset path") {
 			t.Fatalf("asset %q: %v", name, err)
@@ -75,7 +75,7 @@ func (pixels) Close() error { return nil }
 
 // 固定 AstrBot 客户端依赖的 JSON 信封和相对 data URL，并验证持久化图片可读取。
 func TestAstrBotImageReference(t *testing.T) {
-	r, err := t2i.New(t2i.Config{Engines: map[string]t2i.EngineConfig{t2i.Blitz: {New: func() (t2i.Backend, error) { return pixels{}, nil }}}})
+	r, err := htmlrender.New(htmlrender.Config{Engines: map[string]htmlrender.EngineConfig{htmlrender.Blitz: {New: func() (htmlrender.Backend, error) { return pixels{}, nil }}}})
 	if err != nil {
 		t.Fatal(err)
 	}

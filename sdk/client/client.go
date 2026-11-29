@@ -1,4 +1,4 @@
-// Package client 提供无需 CGO 的 T2I HTTP 客户端。
+// Package client 提供无需 CGO 的 htmlrender HTTP 客户端。
 package client
 
 import (
@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/htmlrender"
+	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 )
 
 // HTTPError 保留服务响应状态和完整错误正文。
@@ -22,7 +22,10 @@ type HTTPError struct {
 	Body       string
 }
 
-func (e *HTTPError) Error() string { return fmt.Sprintf("t2i HTTP %d: %s", e.StatusCode, e.Body) }
+// Error 返回服务状态码及未经截断的响应正文。
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("htmlrender HTTP %d: %s", e.StatusCode, e.Body)
+}
 
 // Config 指定独立服务地址与可选 Bearer 凭据。
 type Config struct {
@@ -51,14 +54,14 @@ func New(config Config) (*Client, error) {
 }
 
 // Render 提交与本地 Renderer 相同的请求，返回图片和实际引擎信息。
-func (c *Client) Render(ctx context.Context, request t2i.Request) (t2i.Result, error) {
+func (c *Client) Render(ctx context.Context, request htmlrender.Request) (htmlrender.Result, error) {
 	body, err := json.Marshal(request)
 	if err != nil {
-		return t2i.Result{}, err
+		return htmlrender.Result{}, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+"/v1/render", bytes.NewReader(body))
 	if err != nil {
-		return t2i.Result{}, err
+		return htmlrender.Result{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.token != "" {
@@ -66,29 +69,29 @@ func (c *Client) Render(ctx context.Context, request t2i.Request) (t2i.Result, e
 	}
 	response, err := c.http.Do(req)
 	if err != nil {
-		return t2i.Result{}, err
+		return htmlrender.Result{}, err
 	}
 	defer response.Body.Close()
 	data, err := io.ReadAll(response.Body)
 	if err != nil {
-		return t2i.Result{}, err
+		return htmlrender.Result{}, err
 	}
 	if response.StatusCode != http.StatusOK {
-		return t2i.Result{}, &HTTPError{response.StatusCode, string(data)}
+		return htmlrender.Result{}, &HTTPError{response.StatusCode, string(data)}
 	}
 	width, err := strconv.Atoi(response.Header.Get("X-Image-Width"))
 	if err != nil {
-		return t2i.Result{}, fmt.Errorf("invalid X-Image-Width: %w", err)
+		return htmlrender.Result{}, fmt.Errorf("invalid X-Image-Width: %w", err)
 	}
 	height, err := strconv.Atoi(response.Header.Get("X-Image-Height"))
 	if err != nil {
-		return t2i.Result{}, fmt.Errorf("invalid X-Image-Height: %w", err)
+		return htmlrender.Result{}, fmt.Errorf("invalid X-Image-Height: %w", err)
 	}
 	elapsed, err := time.ParseDuration(response.Header.Get("X-Render-Duration"))
 	if err != nil {
-		return t2i.Result{}, fmt.Errorf("invalid X-Render-Duration: %w", err)
+		return htmlrender.Result{}, fmt.Errorf("invalid X-Render-Duration: %w", err)
 	}
-	return t2i.Result{Data: data, MediaType: response.Header.Get("Content-Type"), Width: width, Height: height, Engine: response.Header.Get("X-Render-Engine"), Duration: elapsed}, nil
+	return htmlrender.Result{Data: data, MediaType: response.Header.Get("Content-Type"), Width: width, Height: height, Engine: response.Header.Get("X-Render-Engine"), Duration: elapsed}, nil
 }
 
 // Close 释放此客户端的空闲连接；共享服务保持运行。

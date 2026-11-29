@@ -1,4 +1,4 @@
-// Package blitz 提供 CPU 渲染后端，使用修补过的 xo/blitz-c 桥接。
+// Package blitz 通过本仓的 HTML/RGBA 桥接提供 CPU 渲染后端。
 package blitz
 
 import (
@@ -9,13 +9,15 @@ import (
 	"math"
 	"time"
 
-	"github.com/AlonaBot/htmlrender"
 	"github.com/AlonaBot/htmlrender/internal/blitznative"
+	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 )
 
+// Backend 持有一个由当前任务槽独占使用的原生 Context。
 type Backend struct{ native *blitznative.Context }
 
-func New() (t2i.Backend, error) {
+// New 创建后端，由 Renderer 在使用结束后关闭。
+func New() (htmlrender.Backend, error) {
 	ctx, err := blitznative.New(0)
 	if err != nil {
 		return nil, err
@@ -23,20 +25,21 @@ func New() (t2i.Backend, error) {
 	return &Backend{native: ctx}, nil
 }
 
-func (b *Backend) Render(ctx context.Context, doc t2i.Document) (image.Image, error) {
+// Render 读取文档资源并渲染图像；进入原生调用后在返回时报告取消。
+func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Image, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	opts := blitznative.DefaultOptions()
 	if uint64(doc.Options.Width) > math.MaxUint32 || uint64(doc.Options.Height) > math.MaxUint32 {
-		return nil, &t2i.InputError{Message: "Blitz viewport dimensions exceed uint32"}
+		return nil, &htmlrender.InputError{Message: "Blitz viewport dimensions exceed uint32"}
 	}
 	opts.Width, opts.Height = uint32(doc.Options.Width), uint32(doc.Options.Height)
 	opts.Scale = float32(doc.Options.DPR)
 	// 使用引擎实际像素上限，避免沿用桥接默认 4000 CSS px 的长图上限。
 	maxHeight := math.Floor(65532 / float64(opts.Scale))
 	if maxHeight < 1 || maxHeight > math.MaxUint32 {
-		return nil, &t2i.InputError{Message: "Blitz scale is outside supported dimension range"}
+		return nil, &htmlrender.InputError{Message: "Blitz scale is outside supported dimension range"}
 	}
 	opts.MaxHeight = uint32(maxHeight)
 	opts.FitContentHeight = doc.Options.FullPage == nil || *doc.Options.FullPage
@@ -58,7 +61,7 @@ func (b *Backend) Render(ctx context.Context, doc t2i.Document) (image.Image, er
 	if err != nil {
 		var nativeError *blitznative.Error
 		if errors.As(err, &nativeError) && nativeError.Code == -1 {
-			return nil, &t2i.InputError{Message: err.Error()}
+			return nil, &htmlrender.InputError{Message: err.Error()}
 		}
 		return nil, fmt.Errorf("native: %w", err)
 	}
@@ -68,4 +71,5 @@ func (b *Backend) Render(ctx context.Context, doc t2i.Document) (image.Image, er
 	return img, nil
 }
 
+// Close 释放当前任务槽持有的原生 Context。
 func (b *Backend) Close() error { return b.native.Close() }

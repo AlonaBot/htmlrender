@@ -1,0 +1,48 @@
+# Deploy htmlrender
+
+[简体中文](deployment.zh-CN.md)
+
+This guide owns Docker, Compose, runtime state and deployment boundaries. Update it and run the development guide's container check when image configuration, arguments, storage or health behavior changes.
+
+## Start with Compose
+
+```fish
+cp .env.example .env
+# Set your own HTMLRENDER_TOKEN in .env.
+docker compose up --build --wait
+curl --fail http://127.0.0.1:8999/healthz
+```
+
+The service publishes host port `127.0.0.1:8999`. Send `Authorization: Bearer <token>` when a token is configured. An empty token preserves local unauthenticated use; configure credentials and a private network or HTTPS reverse proxy for shared access.
+
+The Dockerfile builds with the project's Go/Rust versions. The runtime image includes Chromium and Chinese fonts and runs as the `htmlrender` user. The `htmlrender-data` volume mounts at `/var/lib/htmlrender`: `runtime` owns instance state and `images` stores images referenced by AstrBot JSON responses.
+
+```fish
+docker compose logs htmlrender
+docker compose down
+```
+
+`down` keeps the volume. `down --volumes` deletes that project's stored data and is appropriate for the isolated development test. Rebuild an updated image with `up --build --wait`.
+
+## Run the image directly
+
+```fish
+docker build -t htmlrender:local .
+docker run --rm --init -p 127.0.0.1:8999:8999 \
+    -e HTMLRENDER_TOKEN \
+    -v htmlrender-data:/var/lib/htmlrender htmlrender:local
+```
+
+The default command is `htmlrender serve`, listening on container address `0.0.0.0:8999`. Select either backend with a request's `engine`. When overriding the command, retain the runtime, image-directory and browser arguments you need; see `htmlrender help`.
+
+## Call and inspect the service
+
+`POST /v1/render` accepts the Go SDK request fields and returns image bytes. Send images, CSS and fonts in `Assets` rather than relying on files on the caller's host. See the [README](../README.md) for calls and the [development guide](development.md) for real container checks through both engines.
+
+`/healthz` returns instance and engine state. Read complete response errors and service logs for render failures. AstrBot `json=true` returns an image reference backed by the configured volume; the operator controls image retention.
+
+## Runtime boundaries
+
+Chromium can run page scripts. Both backends can load resources available to the rendering account. Use trusted callers, mount only the state, fonts and resources needed by the renderer, and control network access for the deployment. Handle tokens obtained from the configuration plugin as credentials.
+
+Closing an SDK client leaves the shared service running. SIGTERM makes the CLI wait for admitted tasks and close its backends. Compose uses an init process for browser child processes. Use a separate project and synthetic data for verification, then stop the test instance.

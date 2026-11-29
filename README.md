@@ -7,23 +7,25 @@ Render HTML and Markdown cards into images from Go. Use an embedded renderer, a 
 | Use case | Entry point |
 | --- | --- |
 | Small server or several bots sharing a renderer | `sdk/client` → a service you operate |
-| Rendering inside a Go application | `t2i.New` with the required backends |
-| Shell commands and a persistent local service | `cmd/t2i` |
+| Rendering inside a Go application | `htmlrender.New` with the required backends |
+| Shell commands and a persistent local service | `cmd/htmlrender` |
 | AlonaBot plugins sharing connection settings | `sdk/alonabot` |
 
-The Go package name is `t2i`; its module path is `github.com/AlonaBot/htmlrender`.
+The main Go package is `htmlrender`, imported from `github.com/AlonaBot/htmlrender/sdk/htmlrender`. The module remains `github.com/AlonaBot/htmlrender`.
 
-Public extension packages live under `sdk`, CLI process management and native bindings under `internal`, and integration tests and their resources under `tests`. All Go packages share the root `go.mod`, including the AlonaBot integration. Extension imports now use `github.com/AlonaBot/htmlrender/sdk/...`; the root `t2i` import stays the same.
+Public extension packages live under `sdk`, CLI process management and native bindings under `internal`, and integration tests and their resources under `tests`. All Go packages share the root `go.mod`, including the AlonaBot integration. All public imports use `github.com/AlonaBot/htmlrender/sdk/...`; the repository root contains engineering and deployment files.
+
+For a ready-to-run shared service, use the [Docker and Compose guide](docs/deployment.md). For repository work, read [development](docs/development.md), [contributing](CONTRIBUTING.md) and the [Changelog](CHANGELOG.md).
 
 ## Call a remote service
 
 ```fish
-go get github.com/AlonaBot/htmlrender@main
+go get github.com/AlonaBot/htmlrender/sdk/htmlrender@main
 ```
 
 ```go
 import (
-    t2i "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
     "github.com/AlonaBot/htmlrender/sdk/client"
 )
 
@@ -36,10 +38,10 @@ if err != nil {
 }
 defer c.Close()
 
-result, err := c.Render(ctx, t2i.Request{
+result, err := c.Render(ctx, htmlrender.Request{
     HTML: `<article id="card" style="width:600px;padding:24px"><h1>Hello, world</h1></article>`,
-    Engine: t2i.Chromium,
-    Options: t2i.Options{Width: 800, Selector: "#card"},
+    Engine: htmlrender.Chromium,
+    Options: htmlrender.Options{Width: 800, Selector: "#card"},
 })
 // result.Data contains the image bytes; result.Width/Height are physical pixels.
 ```
@@ -50,14 +52,14 @@ The client builds with `CGO_ENABLED=0`. Chrome and the Blitz native library run 
 
 ```go
 import (
-    t2i "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
     "github.com/AlonaBot/htmlrender/sdk/backend/chromium"
 )
 
-renderer, err := t2i.New(t2i.Config{
-    DefaultEngine: t2i.Chromium,
-    Engines: map[string]t2i.EngineConfig{
-        t2i.Chromium: {New: chromium.Factory(""), Concurrency: 2},
+renderer, err := htmlrender.New(htmlrender.Config{
+    DefaultEngine: htmlrender.Chromium,
+    Engines: map[string]htmlrender.EngineConfig{
+        htmlrender.Chromium: {New: chromium.Factory(""), Concurrency: 2},
     },
 })
 if err != nil {
@@ -65,25 +67,25 @@ if err != nil {
 }
 defer renderer.Close()
 
-result, err := renderer.Render(ctx, t2i.Request{Markdown: "# A card from Go"})
+result, err := renderer.Render(ctx, htmlrender.Request{Markdown: "# A card from Go"})
 ```
 
 Pass the same renderer to callers in the process. Chromium shares one browser across task slots and creates an independent browser context for each request. Blitz creates one native context per task slot. Engines initialize on first use; `Warmup(engine)` initializes one early. `Close` waits for admitted tasks and closes initialized backends.
 
-To use Blitz, import `github.com/AlonaBot/htmlrender/sdk/backend/blitz`, register `t2i.Blitz: {New: blitz.New}`, and follow the [native linking instructions](native/README.md). An empty default engine selects Blitz; an omitted request engine uses the configured default. Engine failures preserve their cause.
+To use Blitz, import `github.com/AlonaBot/htmlrender/sdk/backend/blitz`, register `htmlrender.Blitz: {New: blitz.New}`, and follow the [native linking instructions](native/README.md). An empty default engine selects Blitz; an omitted request engine uses the configured default. Engine failures preserve their cause.
 
 ## Send fonts and images with the card
 
 ```go
-assets, err := t2i.AssetsFromFS(os.DirFS("assets"))
+assets, err := htmlrender.AssetsFromFS(os.DirFS("assets"))
 if err != nil {
     return err
 }
-result, err := c.Render(ctx, t2i.Request{
+result, err := c.Render(ctx, htmlrender.Request{
     HTML: `<link rel="stylesheet" href="styles/card.css"><article id="card">Hello</article>`,
     Assets: assets,
-    Engine: t2i.Chromium,
-    Options: t2i.Options{Selector: "#card", OmitBackground: true},
+    Engine: htmlrender.Chromium,
+    Options: htmlrender.Options{Selector: "#card", OmitBackground: true},
 })
 ```
 
@@ -100,10 +102,10 @@ The toolchain uses Go 1.27.3, Rust 1.91 or newer, and a C compiler. Install Chro
 ```fish
 asdf install
 make build
-./bin/t2i render tests/testdata/card/card.html \
+./bin/htmlrender render tests/testdata/card/card.html \
     --assets-dir tests/testdata/card --selector '#card' \
     --engine blitz --transparent -o card.png
-./bin/t2i render tests/testdata/card/card.html \
+./bin/htmlrender render tests/testdata/card/card.html \
     --assets-dir tests/testdata/card --selector '#card' \
     --engine chromium --endpoint https://render.example.com -o remote.png
 ```
@@ -111,9 +113,9 @@ make build
 Set `HTMLRENDER_TOKEN` for an authenticated endpoint. `--token` can also supply it. `--embedded` runs the engines in the CLI process. Without `--embedded` or `--endpoint`, `render` starts or reuses a persistent local service.
 
 ```fish
-./bin/t2i start --concurrency 2
-./bin/t2i status
-./bin/t2i stop
+./bin/htmlrender start --concurrency 2
+./bin/htmlrender status
+./bin/htmlrender stop
 ```
 
 One system user and runtime directory share an instance. Its startup settings stay effective until stopped. The default directory is the system user cache directory's `t2i-go/default`; `service.log` lives there. `start/status/stop` use a private Unix control socket on macOS/Linux. `stop` waits for active tasks.
@@ -124,7 +126,7 @@ Other render flags include `--width`, `--height`, `--dpr`, `--clip x,y,width,hei
 
 ```fish
 set -x HTMLRENDER_TOKEN 'a-secret-you-manage'
-./bin/t2i serve --listen 127.0.0.1:8999 \
+./bin/htmlrender serve --listen 127.0.0.1:8999 \
     --runtime-dir /var/lib/htmlrender/runtime \
     --data-dir /var/lib/htmlrender/images
 ```

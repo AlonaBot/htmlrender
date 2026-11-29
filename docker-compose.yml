@@ -1,0 +1,15 @@
+# 在本机回环端口提供双引擎渲染，图片与实例状态保存在命名卷。
+services:
+  htmlrender:
+    build: .
+    image: htmlrender:local
+    init: true
+    ports:
+      - "127.0.0.1:8999:8999"
+    environment:
+      HTMLRENDER_TOKEN: ${HTMLRENDER_TOKEN:-}
+    volumes:
+      - htmlrender-data:/var/lib/htmlrender
+
+volumes:
+  htmlrender-data:

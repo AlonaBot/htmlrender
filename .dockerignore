@@ -1,0 +1,11 @@
+# 排除版本控制、研究缓存、原生构建产物与本机凭据。
+.git
+.repo
+bin
+tmp
+native/blitz-c/target
+**/*_local_test.go
+.env
+.env.*
+!.env.example
+**/.DS_Store

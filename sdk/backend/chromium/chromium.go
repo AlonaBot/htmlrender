@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AlonaBot/htmlrender"
+	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/fetch"
@@ -28,6 +28,7 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
+// Backend 持有共享浏览器；每次 Render 创建独立页面上下文。
 type Backend struct {
 	ctx             context.Context
 	cancel          context.CancelFunc
@@ -37,17 +38,18 @@ type Backend struct {
 }
 
 // Factory 使多个并行任务槽共享同一个 browser；每个任务仍使用独立页面。
-func Factory(executable string) func() (t2i.Backend, error) {
+func Factory(executable string) func() (htmlrender.Backend, error) {
 	var once sync.Once
-	var backend t2i.Backend
+	var backend htmlrender.Backend
 	var err error
-	return func() (t2i.Backend, error) {
+	return func() (htmlrender.Backend, error) {
 		once.Do(func() { backend, err = New(executable) })
 		return backend, err
 	}
 }
 
-func New(executable string) (t2i.Backend, error) {
+// New 启动浏览器；executable 为空时由 chromedp 查找浏览器程序。
+func New(executable string) (htmlrender.Backend, error) {
 	options := append([]chromedp.ExecAllocatorOption{}, chromedp.DefaultExecAllocatorOptions[:]...)
 	if executable != "" {
 		options = append(options, chromedp.ExecPath(executable))
@@ -86,8 +88,10 @@ func withBase(markup, base string) string {
 	return "<!doctype html><head>" + tag + "</head>" + markup
 }
 
-func (b *Backend) Render(ctx context.Context, doc t2i.Document) (image.Image, error) {
-	documentURL := url.URL{Scheme: "http", Host: "127.0.0.1", Path: "/__t2i__/" + rand.Text() + ".html"}
+// Render 等待页面、字体与图片就绪，返回整页、viewport 或指定元素的截图。
+func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Image, error) {
+	// 1. 建立与 BaseURL 一致的页面来源，保留资源的相对引用含义。
+	documentURL := url.URL{Scheme: "http", Host: "127.0.0.1", Path: "/__htmlrender__/" + rand.Text() + ".html"}
 	fileSource := false
 	navigationURL := documentURL.String()
 	if doc.BaseURL != "" {
@@ -104,6 +108,7 @@ func (b *Backend) Render(ctx context.Context, doc t2i.Document) (image.Image, er
 			navigationURL = documentURL.String()
 		}
 	}
+	// 2. 独立页面持有本次加载事件，取消只关闭当前请求的上下文。
 	tab, cancel := chromedp.NewContext(b.ctx, chromedp.WithNewBrowserContext())
 	defer cancel()
 	stop := context.AfterFunc(ctx, cancel)
@@ -222,7 +227,7 @@ func (b *Backend) Render(ctx context.Context, doc t2i.Document) (image.Image, er
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, &t2i.InputError{Message: fmt.Sprintf("selector %q: %v", doc.Options.Selector, err)}
+			return nil, &htmlrender.InputError{Message: fmt.Sprintf("selector %q: %v", doc.Options.Selector, err)}
 		}
 	}
 	_, err = chromedp.Run(loading, chromedp.Evaluate[bool](`(async () => {
@@ -239,13 +244,14 @@ func (b *Backend) Render(ctx context.Context, doc t2i.Document) (image.Image, er
 	if err := resourceError(); err != nil {
 		return nil, err
 	}
+	// 3. 资源就绪后按请求区域截图，由共享渲染层统一编码输出。
 	var data []byte
 	if doc.Options.Selector != "" {
 		selector, err := json.Marshal(doc.Options.Selector)
 		if err != nil {
 			return nil, err
 		}
-		bounds, err := chromedp.Run(loading, chromedp.Evaluate[t2i.Rect](`(() => {
+		bounds, err := chromedp.Run(loading, chromedp.Evaluate[htmlrender.Rect](`(() => {
  const rect = document.querySelector(`+string(selector)+`).getBoundingClientRect();
  return {x: rect.x + scrollX, y: rect.y + scrollY, width: rect.width, height: rect.height};
 })()`))
@@ -257,7 +263,7 @@ func (b *Backend) Render(ctx context.Context, doc t2i.Document) (image.Image, er
 		width := math.Round((bounds.X+bounds.Width)*dpr) - x
 		height := math.Round((bounds.Y+bounds.Height)*dpr) - y
 		if bounds.X < 0 || bounds.Y < 0 || width <= 0 || height <= 0 {
-			return nil, &t2i.InputError{Message: fmt.Sprintf("selector %q has no screenshot area in the document", doc.Options.Selector)}
+			return nil, &htmlrender.InputError{Message: fmt.Sprintf("selector %q has no screenshot area in the document", doc.Options.Selector)}
 		}
 		data, err = chromedp.Run(tab, chromedp.Action[[]byte](func(ctx context.Context, target *chromedp.Target) ([]byte, error) {
 			capture, err := cdp.Call(ctx, target, page.CaptureScreenshot, page.CaptureScreenshotParams{
@@ -280,6 +286,7 @@ func (b *Backend) Render(ctx context.Context, doc t2i.Document) (image.Image, er
 	return png.Decode(bytes.NewReader(data))
 }
 
+// Close 关闭共享浏览器，并保留第一次关闭的结果。
 func (b *Backend) Close() error {
 	b.closeOnce.Do(func() {
 		b.closeErr = chromedp.Cancel(b.ctx)

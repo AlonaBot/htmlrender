@@ -1,3 +1,4 @@
+// htmlrender 命令装配渲染库、HTTP 服务与本机实例控制。
 package main
 
 import (
@@ -15,11 +16,11 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/AlonaBot/htmlrender"
 	"github.com/AlonaBot/htmlrender/internal/local"
 	"github.com/AlonaBot/htmlrender/sdk/backend/blitz"
 	"github.com/AlonaBot/htmlrender/sdk/backend/chromium"
 	"github.com/AlonaBot/htmlrender/sdk/client"
+	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 	"github.com/AlonaBot/htmlrender/sdk/httpapi"
 )
 
@@ -34,21 +35,21 @@ func main() {
 
 func settings(fs *flag.FlagSet) *local.Config {
 	c := &local.Config{}
-	fs.StringVar(&c.RuntimeDir, "runtime-dir", "", "共享实例运行目录")
-	fs.StringVar(&c.Listen, "listen", "127.0.0.1:8999", "HTTP 监听地址")
-	fs.StringVar(&c.DefaultEngine, "default-engine", t2i.Blitz, "服务默认引擎")
-	fs.IntVar(&c.Concurrency, "concurrency", 1, "每个引擎的并行任务数")
-	fs.StringVar(&c.ChromePath, "chrome", "", "Chrome/Chromium 可执行文件")
-	fs.StringVar(&c.DataDir, "data-dir", "", "JSON 模式图片保存目录")
-	fs.StringVar(&c.Token, "token", os.Getenv("HTMLRENDER_TOKEN"), "Bearer 凭据，默认读取 HTMLRENDER_TOKEN")
+	fs.StringVar(&c.RuntimeDir, "runtime-dir", "", "shared instance runtime directory")
+	fs.StringVar(&c.Listen, "listen", "127.0.0.1:8999", "HTTP listen address")
+	fs.StringVar(&c.DefaultEngine, "default-engine", htmlrender.Blitz, "default rendering engine")
+	fs.IntVar(&c.Concurrency, "concurrency", 1, "parallel tasks per engine")
+	fs.StringVar(&c.ChromePath, "chrome", "", "Chrome/Chromium executable")
+	fs.StringVar(&c.DataDir, "data-dir", "", "stored image directory for JSON responses")
+	fs.StringVar(&c.Token, "token", os.Getenv("HTMLRENDER_TOKEN"), "Bearer token, defaults to HTMLRENDER_TOKEN")
 	fs.Lookup("token").DefValue = "" // 帮助文本省略环境变量中的凭据。
 	return c
 }
 
-func renderer(config local.Config) (*t2i.Renderer, error) {
-	return t2i.New(t2i.Config{DefaultEngine: config.DefaultEngine, Engines: map[string]t2i.EngineConfig{
-		t2i.Blitz:    {New: blitz.New, Concurrency: config.Concurrency},
-		t2i.Chromium: {New: chromium.Factory(config.ChromePath), Concurrency: config.Concurrency},
+func renderer(config local.Config) (*htmlrender.Renderer, error) {
+	return htmlrender.New(htmlrender.Config{DefaultEngine: config.DefaultEngine, Engines: map[string]htmlrender.EngineConfig{
+		htmlrender.Blitz:    {New: blitz.New, Concurrency: config.Concurrency},
+		htmlrender.Chromium: {New: chromium.Factory(config.ChromePath), Concurrency: config.Concurrency},
 	}})
 }
 
@@ -70,7 +71,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	config := settings(fs)
-	readyFD := fs.Int("ready-fd", 0, "启动助手就绪管道")
+	readyFD := fs.Int("ready-fd", 0, "startup readiness pipe descriptor")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -142,36 +143,36 @@ func run(ctx context.Context, args []string) error {
 func render(ctx context.Context, args []string) (returnErr error) {
 	fs := flag.NewFlagSet("render", flag.ContinueOnError)
 	config := settings(fs)
-	engine := fs.String("engine", "", "本次渲染引擎：blitz/chromium")
-	output := fs.String("output", "output.png", "输出路径，- 表示 stdout")
-	fs.StringVar(output, "o", "output.png", "输出路径")
-	htmlInput := fs.String("html", "", "直接提供 HTML")
-	markdownInput := fs.String("markdown", "", "直接提供 Markdown")
-	inputType := fs.String("input-type", "", "html/markdown，默认按文件扩展名判断")
-	endpoint := fs.String("endpoint", "", "已有服务 endpoint，设置后直接连接")
-	embedded := fs.Bool("embedded", false, "在当前进程内嵌引擎")
-	width := fs.Int("width", 800, "viewport 宽度")
-	height := fs.Int("height", 720, "viewport 高度")
+	engine := fs.String("engine", "", "rendering engine: blitz/chromium")
+	output := fs.String("output", "output.png", "output path, - for stdout")
+	fs.StringVar(output, "o", "output.png", "output path")
+	htmlInput := fs.String("html", "", "inline HTML document")
+	markdownInput := fs.String("markdown", "", "inline Markdown document")
+	inputType := fs.String("input-type", "", "html/markdown, inferred from the file extension by default")
+	endpoint := fs.String("endpoint", "", "existing rendering service endpoint")
+	embedded := fs.Bool("embedded", false, "render inside this process")
+	width := fs.Int("width", 800, "viewport width in CSS pixels")
+	height := fs.Int("height", 720, "viewport height in CSS pixels")
 	dpr := fs.Float64("dpr", 1, "device pixel ratio")
-	fullPage := fs.Bool("full-page", true, "整页输出")
-	transparent := fs.Bool("transparent", false, "透明 PNG 背景")
-	format := fs.String("format", "", "png/jpeg，默认按输出扩展名判断")
-	quality := fs.Int("quality", 90, "JPEG 质量")
-	clip := fs.String("clip", "", "CSS 像素 x,y,width,height")
-	selector := fs.String("selector", "", "截取第一个匹配元素，与 clip 互斥")
-	assetsDir := fs.String("assets-dir", "", "随请求传递的资源目录，与 base-url 互斥")
-	baseURL := fs.String("base-url", "", "资源基地址，文件输入默认使用所在目录")
-	resourceTimeout := fs.Int("resource-timeout-ms", 10000, "子资源加载超时")
+	fullPage := fs.Bool("full-page", true, "capture the full page")
+	transparent := fs.Bool("transparent", false, "transparent PNG background")
+	format := fs.String("format", "", "png/jpeg, inferred from the output extension by default")
+	quality := fs.Int("quality", 90, "JPEG quality")
+	clip := fs.String("clip", "", "clip x,y,width,height in CSS pixels")
+	selector := fs.String("selector", "", "capture the first matching element, exclusive with clip")
+	assetsDir := fs.String("assets-dir", "", "bundled resource directory, exclusive with base-url")
+	baseURL := fs.String("base-url", "", "resource base URL, defaults to the input file directory")
+	resourceTimeout := fs.Int("resource-timeout-ms", 10000, "resource load timeout in milliseconds")
 	if err := parseInterspersed(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 1 {
 		return errors.New("render accepts one input file or stdin (-)")
 	}
-	request := t2i.Request{HTML: *htmlInput, Markdown: *markdownInput, Engine: *engine, BaseURL: *baseURL, Options: t2i.Options{Width: *width, Height: *height, DPR: *dpr, FullPage: fullPage, Format: *format, Quality: *quality, OmitBackground: *transparent, ResourceTimeoutMS: *resourceTimeout, Selector: *selector}}
+	request := htmlrender.Request{HTML: *htmlInput, Markdown: *markdownInput, Engine: *engine, BaseURL: *baseURL, Options: htmlrender.Options{Width: *width, Height: *height, DPR: *dpr, FullPage: fullPage, Format: *format, Quality: *quality, OmitBackground: *transparent, ResourceTimeoutMS: *resourceTimeout, Selector: *selector}}
 	if *assetsDir != "" {
 		var err error
-		request.Assets, err = t2i.AssetsFromFS(os.DirFS(*assetsDir))
+		request.Assets, err = htmlrender.AssetsFromFS(os.DirFS(*assetsDir))
 		if err != nil {
 			return err
 		}
@@ -236,13 +237,13 @@ func render(ctx context.Context, args []string) (returnErr error) {
 			}
 			values[i] = value
 		}
-		request.Options.Clip = &t2i.Rect{X: values[0], Y: values[1], Width: values[2], Height: values[3]}
+		request.Options.Clip = &htmlrender.Rect{X: values[0], Y: values[1], Width: values[2], Height: values[3]}
 	}
 	if *embedded && *endpoint != "" {
 		return errors.New("choose embedded or endpoint")
 	}
 	var caller interface {
-		Render(context.Context, t2i.Request) (t2i.Result, error)
+		Render(context.Context, htmlrender.Request) (htmlrender.Result, error)
 		Close() error
 	}
 	if *embedded {
@@ -325,5 +326,5 @@ func printJSON(value any) error {
 }
 
 func usage() {
-	fmt.Println("t2i render <file|-> [--engine blitz|chromium] [-o image.png]\nt2i start | serve | status | stop [--runtime-dir DIR]\nt2i version\n\nrender 默认复用本地共享服务；--embedded 使用库模式，--endpoint 连接指定服务。")
+	fmt.Println("htmlrender render <file|-> [--engine blitz|chromium] [-o image.png]\nhtmlrender start | serve | status | stop [--runtime-dir DIR]\nhtmlrender version\n\nrender reuses the local service by default; --embedded renders in process, --endpoint connects to a service.")
 }

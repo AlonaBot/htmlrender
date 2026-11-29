@@ -21,14 +21,17 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/AlonaBot/htmlrender"
 	"github.com/AlonaBot/htmlrender/sdk/client"
+	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 )
 
+// Version 标识 CLI 与控制通道使用的产品版本。
 const Version = "0.1.0"
 
-var ErrAlreadyRunning = errors.New("t2i instance is already running")
+// ErrAlreadyRunning 表示同一运行目录的实例锁已被其他服务持有。
+var ErrAlreadyRunning = errors.New("htmlrender instance is already running")
 
+// Config 指定实例运行位置与引擎设置；Token 只进入请求及子进程环境。
 type Config struct {
 	RuntimeDir    string `json:"runtime_dir"`
 	Listen        string `json:"listen"`
@@ -36,16 +39,18 @@ type Config struct {
 	Concurrency   int    `json:"concurrency"`
 	ChromePath    string `json:"chrome_path,omitempty"`
 	DataDir       string `json:"data_dir,omitempty"`
-	Binary        string `json:"-"`
+	Binary        string `json:"-"` // 启动新实例的程序，省略时从 PATH 查找 htmlrender。
 	Token         string `json:"-"` // 仅传给客户端和子进程环境，健康响应省略。
 }
 
+// Defaults 补齐本机实例设置，并将 RuntimeDir 解析为绝对路径。
 func (c Config) Defaults() (Config, error) {
 	if c.RuntimeDir == "" {
 		cache, err := os.UserCacheDir()
 		if err != nil {
 			return c, err
 		}
+		// 保留已有实例和图片的位置，产品命名调整不搬迁运行状态。
 		c.RuntimeDir = filepath.Join(cache, "t2i-go", "default")
 	}
 	abs, err := filepath.Abs(c.RuntimeDir)
@@ -57,7 +62,7 @@ func (c Config) Defaults() (Config, error) {
 		c.Listen = "127.0.0.1:8999"
 	}
 	if c.DefaultEngine == "" {
-		c.DefaultEngine = t2i.Blitz
+		c.DefaultEngine = htmlrender.Blitz
 	}
 	if c.Concurrency == 0 {
 		c.Concurrency = 1
@@ -68,20 +73,22 @@ func (c Config) Defaults() (Config, error) {
 	return c, nil
 }
 
+// Health 描述当前实例的身份、公开地址和引擎状态。
 type Health struct {
-	Version    string                      `json:"version"`
-	InstanceID string                      `json:"instance_id"`
-	PID        int                         `json:"pid"`
-	Endpoint   string                      `json:"endpoint"`
-	Config     Config                      `json:"config"`
-	Engines    map[string]t2i.EngineStatus `json:"engines"`
-	Error      string                      `json:"error,omitempty"`
+	Version    string                             `json:"version"`
+	InstanceID string                             `json:"instance_id"`
+	PID        int                                `json:"pid"`
+	Endpoint   string                             `json:"endpoint"`
+	Config     Config                             `json:"config"`
+	Engines    map[string]htmlrender.EngineStatus `json:"engines"`
+	Error      string                             `json:"error,omitempty"`
 }
 
+// Application 将渲染 Handler、状态与关闭动作交给实例运行器持有。
 type Application struct {
 	Handler http.Handler
 	Close   func() error
-	Status  func() map[string]t2i.EngineStatus
+	Status  func() map[string]htmlrender.EngineStatus
 }
 
 func controlClient(dir string) *http.Client {
@@ -90,6 +97,7 @@ func controlClient(dir string) *http.Client {
 	}}}
 }
 
+// Status 通过当前用户的私有控制 socket 读取实例快照。
 func Status(ctx context.Context, config Config) (Health, error) {
 	config, err := config.Defaults()
 	if err != nil {
@@ -111,7 +119,7 @@ func Status(ctx context.Context, config Config) (Health, error) {
 		return status, err
 	}
 	if status.Version == "" || status.InstanceID == "" || status.Endpoint == "" {
-		return status, errors.New("invalid t2i control response")
+		return status, errors.New("invalid htmlrender control response")
 	}
 	return status, nil
 }
@@ -153,9 +161,9 @@ func EnsureLocal(ctx context.Context, config Config) (*client.Client, error) {
 	}
 	binary := config.Binary
 	if binary == "" {
-		binary, err = exec.LookPath("t2i")
+		binary, err = exec.LookPath("htmlrender")
 		if err != nil {
-			return nil, fmt.Errorf("locate t2i executable: %w", err)
+			return nil, fmt.Errorf("locate htmlrender executable: %w", err)
 		}
 	}
 	binary, err = filepath.Abs(binary)
@@ -250,6 +258,7 @@ func Stop(ctx context.Context, config Config) error {
 
 // Run 在获得实例锁后才创建引擎。ready 供启动助手接收确定的就绪结果。
 func Run(ctx context.Context, config Config, build func() (Application, error), ready io.Writer) (returnErr error) {
+	// 1. 启动错误通过就绪管道返回，实例锁覆盖应用和控制通道的生命周期。
 	readySent := false
 	defer func() {
 		if ready != nil && !readySent && returnErr != nil {
@@ -273,6 +282,7 @@ func Run(ctx context.Context, config Config, build func() (Application, error), 
 		return err
 	}
 	defer listener.Close()
+	// 2. 获得锁和监听地址后再初始化引擎，关闭顺序由本函数持有。
 	application, err := build()
 	if err != nil {
 		return err
@@ -313,6 +323,7 @@ func Run(ctx context.Context, config Config, build func() (Application, error), 
 			fmt.Fprintf(os.Stderr, "write health response: %v\n", err)
 		}
 	}
+	// 3. 公共 HTTP 提供渲染，私有 socket 提供状态和停止请求。
 	stop := make(chan struct{})
 	var stopOnce sync.Once
 	controlMux := http.NewServeMux()
@@ -332,7 +343,8 @@ func Run(ctx context.Context, config Config, build func() (Application, error), 
 		}
 		readySent = true
 	}
-	fmt.Fprintf(os.Stderr, "t2i %s ready: %s (pid %d)\n", instanceID, endpoint, os.Getpid())
+	fmt.Fprintf(os.Stderr, "htmlrender %s ready: %s (pid %d)\n", instanceID, endpoint, os.Getpid())
+	// 4. 任一退出来源汇合后停止接收请求，等待已进入的任务完成。
 	select {
 	case <-ctx.Done():
 	case <-stop:

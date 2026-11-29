@@ -16,18 +16,18 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	t2i "github.com/AlonaBot/htmlrender"
 	render "github.com/AlonaBot/htmlrender/sdk/alonabot"
 	"github.com/AlonaBot/htmlrender/sdk/alonabot/plugin"
 	"github.com/AlonaBot/htmlrender/sdk/backend/chromium"
+	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 	"github.com/AlonaBot/htmlrender/sdk/httpapi"
 	"github.com/AlonaBot/htmlrender/tests/testdata/profilecard"
 )
 
 // 真实 Core、两个插件和测试 Adapter 共同验证配置调用、远程渲染与大图媒体上传。
 func TestProfileCard(t *testing.T) {
-	r, err := t2i.New(t2i.Config{DefaultEngine: t2i.Chromium, Engines: map[string]t2i.EngineConfig{
-		t2i.Chromium: {New: chromium.Factory(os.Getenv("CHROME_BIN"))},
+	r, err := htmlrender.New(htmlrender.Config{DefaultEngine: htmlrender.Chromium, Engines: map[string]htmlrender.EngineConfig{
+		htmlrender.Chromium: {New: chromium.Factory(os.Getenv("CHROME_BIN"))},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -62,10 +62,10 @@ func TestProfileCard(t *testing.T) {
 			return err
 		}
 		defer connection.Close()
-		result, err := connection.Render(c, t2i.Request{
+		result, err := connection.Render(c, htmlrender.Request{
 			HTML:   `<html><body style="margin:0"><img id="noise" src="noise.png"></body></html>`,
-			Assets: map[string][]byte{"noise.png": encoded.Bytes()}, Engine: t2i.Chromium,
-			Options: t2i.Options{Width: 900, Height: 600, Selector: "#noise"},
+			Assets: map[string][]byte{"noise.png": encoded.Bytes()}, Engine: htmlrender.Chromium,
+			Options: htmlrender.Options{Width: 900, Height: 600, Selector: "#noise"},
 		})
 		if err != nil {
 			return err

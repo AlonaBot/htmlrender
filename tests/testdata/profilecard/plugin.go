@@ -7,8 +7,8 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
-	t2i "github.com/AlonaBot/htmlrender"
 	render "github.com/AlonaBot/htmlrender/sdk/alonabot"
+	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 	card "github.com/AlonaBot/htmlrender/tests/testdata/card"
 )
 
@@ -22,14 +22,14 @@ func New() *sdk.Plugin {
 			return err
 		}
 		defer connection.Close()
-		assets, err := t2i.AssetsFromFS(card.Files)
+		assets, err := htmlrender.AssetsFromFS(card.Files)
 		if err != nil {
 			return err
 		}
 		markup := strings.Replace(card.HTML, "林间来信", html.EscapeString(name), 1)
-		result, err := connection.Render(c, t2i.Request{
+		result, err := connection.Render(c, htmlrender.Request{
 			HTML: markup, Assets: assets, Engine: c.Config().String("engine"),
-			Options: t2i.Options{Width: 800, Selector: "#card", OmitBackground: true},
+			Options: htmlrender.Options{Width: 800, Selector: "#card", OmitBackground: true},
 		})
 		if err != nil {
 			return err

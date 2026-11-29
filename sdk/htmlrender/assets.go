@@ -1,4 +1,4 @@
-package t2i
+package htmlrender
 
 import (
 	"bytes"

@@ -7,23 +7,25 @@
 | 使用方式 | 入口 |
 | --- | --- |
 | 小服务器或多个 Bot 共享渲染端 | `sdk/client` 连接自行部署的服务 |
-| Go 应用进程内渲染 | `t2i.New` 登记所需后端 |
-| 命令行与长期驻留服务 | `cmd/t2i` |
+| Go 应用进程内渲染 | `htmlrender.New` 登记所需后端 |
+| 命令行与长期驻留服务 | `cmd/htmlrender` |
 | AlonaBot 插件共享服务配置 | `sdk/alonabot` |
 
-Go 包名沿用 `t2i`，module 路径为 `github.com/AlonaBot/htmlrender`。
+主库包名为 `htmlrender`，导入路径为 `github.com/AlonaBot/htmlrender/sdk/htmlrender`；module 路径为 `github.com/AlonaBot/htmlrender`。
 
-公开扩展包统一放在 `sdk`，CLI 进程管理和原生绑定放在 `internal`，集成测试与素材放在 `tests`。所有 Go 包共用根目录的 `go.mod`，包含 AlonaBot 接入。扩展包导入路径统一调整为 `github.com/AlonaBot/htmlrender/sdk/...`，根包 `t2i` 的导入路径保持原样。
+公开扩展包统一放在 `sdk`，CLI 进程管理和原生绑定放在 `internal`，集成测试与素材放在 `tests`。所有 Go 包共用根目录的 `go.mod`，包含 AlonaBot 接入。公开导入路径统一为 `github.com/AlonaBot/htmlrender/sdk/...`，根目录保留工程入口与部署文件。
+
+部署共享服务可直接使用 [Docker 与 Compose](docs/deployment.zh-CN.md)；参与仓库开发见[开发指南](docs/development.zh-CN.md)、[贡献指南](CONTRIBUTING.zh-CN.md)和 [Changelog](CHANGELOG.md)。
 
 ## 调用远程服务
 
 ```fish
-go get github.com/AlonaBot/htmlrender@main
+go get github.com/AlonaBot/htmlrender/sdk/htmlrender@main
 ```
 
 ```go
 import (
-    t2i "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
     "github.com/AlonaBot/htmlrender/sdk/client"
 )
 
@@ -36,10 +38,10 @@ if err != nil {
 }
 defer c.Close()
 
-result, err := c.Render(ctx, t2i.Request{
+result, err := c.Render(ctx, htmlrender.Request{
     HTML: `<article id="card" style="width:600px;padding:24px"><h1>你好，世界</h1></article>`,
-    Engine: t2i.Chromium,
-    Options: t2i.Options{Width: 800, Selector: "#card"},
+    Engine: htmlrender.Chromium,
+    Options: htmlrender.Options{Width: 800, Selector: "#card"},
 })
 // result.Data 为图片字节，Width/Height 为物理像素尺寸。
 ```
@@ -50,14 +52,14 @@ result, err := c.Render(ctx, t2i.Request{
 
 ```go
 import (
-    t2i "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
     "github.com/AlonaBot/htmlrender/sdk/backend/chromium"
 )
 
-renderer, err := t2i.New(t2i.Config{
-    DefaultEngine: t2i.Chromium,
-    Engines: map[string]t2i.EngineConfig{
-        t2i.Chromium: {New: chromium.Factory(""), Concurrency: 2},
+renderer, err := htmlrender.New(htmlrender.Config{
+    DefaultEngine: htmlrender.Chromium,
+    Engines: map[string]htmlrender.EngineConfig{
+        htmlrender.Chromium: {New: chromium.Factory(""), Concurrency: 2},
     },
 })
 if err != nil {
@@ -65,25 +67,25 @@ if err != nil {
 }
 defer renderer.Close()
 
-result, err := renderer.Render(ctx, t2i.Request{Markdown: "# 来自 Go 的卡片"})
+result, err := renderer.Render(ctx, htmlrender.Request{Markdown: "# 来自 Go 的卡片"})
 ```
 
 宿主持有并共享 Renderer。Chromium 的任务槽共用浏览器，每个请求使用独立 BrowserContext；Blitz 每槽持有独立原生 Context。引擎首次使用时初始化，也可调用 `Warmup(engine)` 提前准备。`Close` 等待已进入的任务结束后关闭后端。
 
-使用 Blitz 时导入 `github.com/AlonaBot/htmlrender/sdk/backend/blitz`，登记 `t2i.Blitz: {New: blitz.New}`，按[原生链接说明](native/README.zh-CN.md)构建。默认引擎为空时选 Blitz，请求省略引擎时沿用运行端配置；失败保留完整原因。
+使用 Blitz 时导入 `github.com/AlonaBot/htmlrender/sdk/backend/blitz`，登记 `htmlrender.Blitz: {New: blitz.New}`，按[原生链接说明](native/README.zh-CN.md)构建。默认引擎为空时选 Blitz，请求省略引擎时沿用运行端配置；失败保留完整原因。
 
 ## 随卡片传递字体与图片
 
 ```go
-assets, err := t2i.AssetsFromFS(os.DirFS("assets"))
+assets, err := htmlrender.AssetsFromFS(os.DirFS("assets"))
 if err != nil {
     return err
 }
-result, err := c.Render(ctx, t2i.Request{
+result, err := c.Render(ctx, htmlrender.Request{
     HTML: `<link rel="stylesheet" href="styles/card.css"><article id="card">你好</article>`,
     Assets: assets,
-    Engine: t2i.Chromium,
-    Options: t2i.Options{Selector: "#card", OmitBackground: true},
+    Engine: htmlrender.Chromium,
+    Options: htmlrender.Options{Selector: "#card", OmitBackground: true},
 })
 ```
 
@@ -100,10 +102,10 @@ result, err := c.Render(ctx, t2i.Request{
 ```fish
 asdf install
 make build
-./bin/t2i render tests/testdata/card/card.html \
+./bin/htmlrender render tests/testdata/card/card.html \
     --assets-dir tests/testdata/card --selector '#card' \
     --engine blitz --transparent -o card.png
-./bin/t2i render tests/testdata/card/card.html \
+./bin/htmlrender render tests/testdata/card/card.html \
     --assets-dir tests/testdata/card --selector '#card' \
     --engine chromium --endpoint https://render.example.com -o remote.png
 ```
@@ -111,9 +113,9 @@ make build
 带鉴权的服务通过 `HTMLRENDER_TOKEN` 或 `--token` 提供凭据。`--embedded` 在当前进程使用引擎；省略 `--embedded` 和 `--endpoint` 时复用长期驻留的本地服务。
 
 ```fish
-./bin/t2i start --concurrency 2
-./bin/t2i status
-./bin/t2i stop
+./bin/htmlrender start --concurrency 2
+./bin/htmlrender status
+./bin/htmlrender stop
 ```
 
 同一系统用户、同一运行目录共用一个实例，启动设置保持至实例停止。默认目录为用户缓存目录下的 `t2i-go/default`，日志位于其中的 `service.log`。macOS/Linux 的控制命令通过私有 Unix socket 操作实例，`stop` 等待活动任务结束。
@@ -124,7 +126,7 @@ make build
 
 ```fish
 set -x HTMLRENDER_TOKEN '自行管理的访问凭据'
-./bin/t2i serve --listen 127.0.0.1:8999 \
+./bin/htmlrender serve --listen 127.0.0.1:8999 \
     --runtime-dir /var/lib/htmlrender/runtime \
     --data-dir /var/lib/htmlrender/images
 ```

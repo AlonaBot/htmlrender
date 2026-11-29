@@ -1,0 +1,48 @@
+# 部署 htmlrender
+
+[English](deployment.md)
+
+本文维护 Docker、Compose、状态归属与运行边界。修改镜像、运行参数、存储或健康检查时同步更新，并执行开发指南中的容器检查。
+
+## 用 Compose 启动
+
+```fish
+cp .env.example .env
+# 在 .env 中填写自行管理的 HTMLRENDER_TOKEN。
+docker compose up --build --wait
+curl --fail http://127.0.0.1:8999/healthz
+```
+
+服务默认发布到宿主机 `127.0.0.1:8999`，配置 Token 后请求带上 `Authorization: Bearer <token>`。空 Token 保留本机免鉴权用法；共享访问时配置凭据及私网或 HTTPS 反向代理。
+
+Dockerfile 用项目指定的 Go/Rust 版本构建二进制，在运行镜像安装 Chromium 与中文字体，以 `htmlrender` 用户启动服务。命名卷 `htmlrender-data` 挂载到 `/var/lib/htmlrender`，其中 `runtime` 保存实例控制状态，`images` 保存 AstrBot JSON 引用对应的图片。
+
+```fish
+docker compose logs htmlrender
+docker compose down
+```
+
+`down` 保留命名卷；`down --volumes` 会删除该项目的存储数据，适用于开发指南创建的临时测试实例。镜像更新后重新执行 `up --build --wait`。
+
+## 直接使用镜像
+
+```fish
+docker build -t htmlrender:local .
+docker run --rm --init -p 127.0.0.1:8999:8999 \
+    -e HTMLRENDER_TOKEN \
+    -v htmlrender-data:/var/lib/htmlrender htmlrender:local
+```
+
+镜像默认运行 `htmlrender serve`，监听容器内 `0.0.0.0:8999`，两个后端都可通过请求的 `engine` 选择。覆盖命令时保留需要的 `--runtime-dir`、`--data-dir` 和 `--chrome` 设置；命令参数见 `htmlrender help`。
+
+## 请求与验证
+
+`POST /v1/render` 接收与 Go SDK 相同的请求字段，返回图片字节。图片、CSS、字体使用 `Assets` 随包传递，避免依赖调用方的本机目录。完整调用见 [README](../README.zh-CN.md)，容器内真实双引擎检查见[开发指南](development.zh-CN.md)。
+
+健康检查读取 `/healthz`，返回实例与引擎状态；渲染失败时检查响应正文和服务日志。AstrBot 的 `json=true` 返回持久化图片引用，数据卷中的图片由部署者按实际保留策略清理。
+
+## 运行边界
+
+Chromium 能执行提交页面的脚本；两个后端都能加载渲染账号可访问的资源。服务用于受信调用方，容器只挂载运行所需状态、字体和素材，网络访问按部署需要控制。配置插件取得的 Token 按凭据处理。
+
+SDK 的客户端关闭不停止共享服务。CLI 收到 SIGTERM 后等待已进入的任务退出并关闭后端；Compose 使用 init 进程处理浏览器子进程。验证时使用独立项目与合成数据，完成后关闭测试实例。
