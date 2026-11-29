@@ -4,7 +4,7 @@ go 1.27.1
 
 require (
 	github.com/AlonaBot/AlonaBot v0.3.1-0.20261129024534-38d329aba8a9
-	github.com/AlonaBot/htmlrender v0.0.0
+	github.com/AlonaBot/htmlrender v0.0.0-20261129062436-073c9d71241a
 )
 
 require (
