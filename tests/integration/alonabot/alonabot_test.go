@@ -17,11 +17,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	t2i "github.com/AlonaBot/htmlrender"
-	render "github.com/AlonaBot/htmlrender/alonabot"
-	"github.com/AlonaBot/htmlrender/alonabot/examples/profilecard"
-	"github.com/AlonaBot/htmlrender/alonabot/plugin"
-	"github.com/AlonaBot/htmlrender/backend/chromium"
-	"github.com/AlonaBot/htmlrender/httpapi"
+	render "github.com/AlonaBot/htmlrender/sdk/alonabot"
+	"github.com/AlonaBot/htmlrender/sdk/alonabot/plugin"
+	"github.com/AlonaBot/htmlrender/sdk/backend/chromium"
+	"github.com/AlonaBot/htmlrender/sdk/httpapi"
+	"github.com/AlonaBot/htmlrender/tests/testdata/profilecard"
 )
 
 // 真实 Core、两个插件和测试 Adapter 共同验证配置调用、远程渲染与大图媒体上传。

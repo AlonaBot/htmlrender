@@ -12,11 +12,11 @@ import (
 	"testing"
 
 	t2i "github.com/AlonaBot/htmlrender"
-	"github.com/AlonaBot/htmlrender/backend/blitz"
-	"github.com/AlonaBot/htmlrender/backend/chromium"
-	"github.com/AlonaBot/htmlrender/client"
-	card "github.com/AlonaBot/htmlrender/demo/fixtures/bundled"
-	"github.com/AlonaBot/htmlrender/httpapi"
+	"github.com/AlonaBot/htmlrender/sdk/backend/blitz"
+	"github.com/AlonaBot/htmlrender/sdk/backend/chromium"
+	"github.com/AlonaBot/htmlrender/sdk/client"
+	"github.com/AlonaBot/htmlrender/sdk/httpapi"
+	card "github.com/AlonaBot/htmlrender/tests/testdata/card"
 )
 
 // 同一份随包资源通过两引擎和两种调用入口出图，尺寸与透明边界由解码结果核对。

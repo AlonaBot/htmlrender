@@ -1,4 +1,4 @@
-package httpapi_test
+package integration_test
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/htmlrender"
-	"github.com/AlonaBot/htmlrender/client"
-	"github.com/AlonaBot/htmlrender/httpapi"
+	"github.com/AlonaBot/htmlrender/sdk/client"
+	"github.com/AlonaBot/htmlrender/sdk/httpapi"
 )
 
 type pixels struct{}

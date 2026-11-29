@@ -2,16 +2,18 @@
 
 Render HTML and Markdown cards into images from Go. Use an embedded renderer, a shared HTTP service, or a lightweight HTTP client. Both **Blitz** and **Chromium** are available.
 
-[简体中文](README.zh-CN.md) · [AlonaBot integration](alonabot/README.md) · [Native build](native/README.md)
+[简体中文](README.zh-CN.md) · [AlonaBot integration](docs/alonabot.md) · [Native build](native/README.md)
 
 | Use case | Entry point |
 | --- | --- |
-| Small server or several bots sharing a renderer | `client` → a service you operate |
+| Small server or several bots sharing a renderer | `sdk/client` → a service you operate |
 | Rendering inside a Go application | `t2i.New` with the required backends |
 | Shell commands and a persistent local service | `cmd/t2i` |
-| AlonaBot plugins sharing connection settings | Separate `alonabot` module |
+| AlonaBot plugins sharing connection settings | `sdk/alonabot` |
 
 The Go package name is `t2i`; its module path is `github.com/AlonaBot/htmlrender`.
+
+Public extension packages live under `sdk`, CLI process management and native bindings under `internal`, and integration tests and their resources under `tests`. All Go packages share the root `go.mod`, including the AlonaBot integration. Extension imports now use `github.com/AlonaBot/htmlrender/sdk/...`; the root `t2i` import stays the same.
 
 ## Call a remote service
 
@@ -22,7 +24,7 @@ go get github.com/AlonaBot/htmlrender@main
 ```go
 import (
     t2i "github.com/AlonaBot/htmlrender"
-    "github.com/AlonaBot/htmlrender/client"
+    "github.com/AlonaBot/htmlrender/sdk/client"
 )
 
 c, err := client.New(client.Config{
@@ -42,14 +44,14 @@ result, err := c.Render(ctx, t2i.Request{
 // result.Data contains the image bytes; result.Width/Height are physical pixels.
 ```
 
-The client builds with `CGO_ENABLED=0`. Chrome and the Blitz native library run on the rendering host. The [HTTP example](examples/http/main.go) sends an embedded card, font, CSS and images; it reads the token from `HTMLRENDER_TOKEN`.
+The client builds with `CGO_ENABLED=0`. Chrome and the Blitz native library run on the rendering host. Fonts, CSS and images travel with the request using `Assets` as shown below.
 
 ## Render inside a Go application
 
 ```go
 import (
     t2i "github.com/AlonaBot/htmlrender"
-    "github.com/AlonaBot/htmlrender/backend/chromium"
+    "github.com/AlonaBot/htmlrender/sdk/backend/chromium"
 )
 
 renderer, err := t2i.New(t2i.Config{
@@ -68,7 +70,7 @@ result, err := renderer.Render(ctx, t2i.Request{Markdown: "# A card from Go"})
 
 Pass the same renderer to callers in the process. Chromium shares one browser across task slots and creates an independent browser context for each request. Blitz creates one native context per task slot. Engines initialize on first use; `Warmup(engine)` initializes one early. `Close` waits for admitted tasks and closes initialized backends.
 
-To use Blitz, register `t2i.Blitz: {New: blitz.New}` and follow the [native linking instructions](native/README.md). The [embedded example](examples/embedded/main.go) registers both engines. An empty default engine selects Blitz; an omitted request engine uses the configured default. Engine failures preserve their cause.
+To use Blitz, import `github.com/AlonaBot/htmlrender/sdk/backend/blitz`, register `t2i.Blitz: {New: blitz.New}`, and follow the [native linking instructions](native/README.md). An empty default engine selects Blitz; an omitted request engine uses the configured default. Engine failures preserve their cause.
 
 ## Send fonts and images with the card
 
@@ -98,11 +100,11 @@ The toolchain uses Go 1.27.3, Rust 1.91 or newer, and a C compiler. Install Chro
 ```fish
 asdf install
 make build
-./bin/t2i render demo/fixtures/bundled/card.html \
-    --assets-dir demo/fixtures/bundled --selector '#card' \
+./bin/t2i render tests/testdata/card/card.html \
+    --assets-dir tests/testdata/card --selector '#card' \
     --engine blitz --transparent -o card.png
-./bin/t2i render demo/fixtures/bundled/card.html \
-    --assets-dir demo/fixtures/bundled --selector '#card' \
+./bin/t2i render tests/testdata/card/card.html \
+    --assets-dir tests/testdata/card --selector '#card' \
     --engine chromium --endpoint https://render.example.com -o remote.png
 ```
 
@@ -112,10 +114,9 @@ Set `HTMLRENDER_TOKEN` for an authenticated endpoint. `--token` can also supply 
 ./bin/t2i start --concurrency 2
 ./bin/t2i status
 ./bin/t2i stop
-make demo
 ```
 
-One system user and runtime directory share an instance. Its startup settings stay effective until stopped. The default directory is the system user cache directory's `t2i-go/default`; `service.log` lives there. `start/status/stop` use a private Unix control socket on macOS/Linux. `stop` waits for active tasks. `make demo` writes images under `demo/output/`, including long Markdown, transparent output, local resources, and a Chromium script page.
+One system user and runtime directory share an instance. Its startup settings stay effective until stopped. The default directory is the system user cache directory's `t2i-go/default`; `service.log` lives there. `start/status/stop` use a private Unix control socket on macOS/Linux. `stop` waits for active tasks.
 
 Other render flags include `--width`, `--height`, `--dpr`, `--clip x,y,width,height`, `--full-page=false`, `--format jpeg`, `--quality`, `--base-url`, and `--resource-timeout-ms`. Selectors capture the first matching element and are mutually exclusive with `Clip`. Without a selector, full-page output retains at least the viewport height (800×720 by default). DPR scales the output pixels. PNG supports transparency; JPEG composites onto white.
 
@@ -139,7 +140,7 @@ Run the renderer as a dedicated user in an isolated container or VM, with only t
 | `GET /text2img/data/<id>.png` | Read a stored image; also supports `.jpeg` |
 | `GET /healthz` | Engine/runtime status; token omitted |
 
-With a configured token, rendering and stored-image reads require `Authorization: Bearer <token>`. The health endpoint remains public. AstrBot references retain `{"code":0,"message":"success","data":{"id":"data/<id>.png"}}`; images remain until explicitly cleaned. Errors retain their complete message. [AstrBot caller example](examples/astrbot_http.py).
+With a configured token, rendering and stored-image reads require `Authorization: Bearer <token>`. The health endpoint remains public. AstrBot references retain `{"code":0,"message":"success","data":{"id":"data/<id>.png"}}`; images remain until explicitly cleaned. Errors retain their complete message.
 
 When embedding the HTTP handler, `httpapi.Config.DataDir` is optional for image responses. AstrBot `json=true` requires it and creates the directory on first use.
 
@@ -163,4 +164,4 @@ make integration
 
 `make integration` exercises local/HTTP × Blitz/Chromium with real resources and race detection, then runs real Core, configuration/profile plugins and the test Adapter, including an image exceeding 1 MiB. It requires Chrome. CI runs these checks on Linux amd64 and uploads the rendered PNGs. macOS arm64 is the local development platform.
 
-Project code uses [MIT](LICENSE). Vendored components and the sample font retain their original licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
+Project code uses [MIT](LICENSE). The native bridge and test font retain their source licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).

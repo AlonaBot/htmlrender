@@ -1,10 +1,6 @@
 /bin/
 /tmp/
 /native/blitz-c/target/
-/demo/output/
-/alonabot/**/bin/
-/alonabot/bin/
+/sdk/alonabot/plugin/bin/
+/tests/testdata/profilecard/bin/
 *_local_test.go
-/embedded.png
-/http.png
-/alonabot/tmp/

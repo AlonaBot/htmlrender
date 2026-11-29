@@ -1,4 +1,4 @@
-// Package card 提供资料卡示例共用的 HTML、字体、样式与图片。
+// Package card 提供集成测试共用的 HTML、字体、样式与图片。
 package card
 
 import "embed"

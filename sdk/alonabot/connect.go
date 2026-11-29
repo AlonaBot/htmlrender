@@ -5,7 +5,7 @@ import (
 	"context"
 
 	"github.com/AlonaBot/AlonaBot/sdk/service"
-	"github.com/AlonaBot/htmlrender/client"
+	"github.com/AlonaBot/htmlrender/sdk/client"
 )
 
 // ConnectionRequest 请求当前渲染服务的连接配置。

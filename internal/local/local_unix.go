@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/htmlrender"
-	"github.com/AlonaBot/htmlrender/client"
+	"github.com/AlonaBot/htmlrender/sdk/client"
 )
 
 const Version = "0.1.0"

@@ -2,16 +2,18 @@
 
 将 HTML 或 Markdown 卡片渲染为图片，提供本地 Go 库、独立 HTTP 服务和轻量客户端，同时支持 **Blitz** 与 **Chromium**。
 
-[English](README.md) · [AlonaBot 接入](alonabot/README.zh-CN.md) · [原生构建](native/README.zh-CN.md)
+[English](README.md) · [AlonaBot 接入](docs/alonabot.zh-CN.md) · [原生构建](native/README.zh-CN.md)
 
 | 使用方式 | 入口 |
 | --- | --- |
-| 小服务器或多个 Bot 共享渲染端 | `client` 连接自行部署的服务 |
+| 小服务器或多个 Bot 共享渲染端 | `sdk/client` 连接自行部署的服务 |
 | Go 应用进程内渲染 | `t2i.New` 登记所需后端 |
 | 命令行与长期驻留服务 | `cmd/t2i` |
-| AlonaBot 插件共享服务配置 | 独立 `alonabot` module |
+| AlonaBot 插件共享服务配置 | `sdk/alonabot` |
 
 Go 包名沿用 `t2i`，module 路径为 `github.com/AlonaBot/htmlrender`。
+
+公开扩展包统一放在 `sdk`，CLI 进程管理和原生绑定放在 `internal`，集成测试与素材放在 `tests`。所有 Go 包共用根目录的 `go.mod`，包含 AlonaBot 接入。扩展包导入路径统一调整为 `github.com/AlonaBot/htmlrender/sdk/...`，根包 `t2i` 的导入路径保持原样。
 
 ## 调用远程服务
 
@@ -22,7 +24,7 @@ go get github.com/AlonaBot/htmlrender@main
 ```go
 import (
     t2i "github.com/AlonaBot/htmlrender"
-    "github.com/AlonaBot/htmlrender/client"
+    "github.com/AlonaBot/htmlrender/sdk/client"
 )
 
 c, err := client.New(client.Config{
@@ -42,14 +44,14 @@ result, err := c.Render(ctx, t2i.Request{
 // result.Data 为图片字节，Width/Height 为物理像素尺寸。
 ```
 
-客户端支持 `CGO_ENABLED=0` 构建；Chrome 和 Blitz 原生库由渲染端持有。[HTTP 示例](examples/http/main.go) 将内嵌资料卡、字体、CSS 和图片一起发送，并从 `HTMLRENDER_TOKEN` 读取凭据。
+客户端支持 `CGO_ENABLED=0` 构建；Chrome 和 Blitz 原生库由渲染端持有。字体、CSS 和图片通过下文的 `Assets` 随请求发送。
 
 ## 在 Go 应用中渲染
 
 ```go
 import (
     t2i "github.com/AlonaBot/htmlrender"
-    "github.com/AlonaBot/htmlrender/backend/chromium"
+    "github.com/AlonaBot/htmlrender/sdk/backend/chromium"
 )
 
 renderer, err := t2i.New(t2i.Config{
@@ -68,7 +70,7 @@ result, err := renderer.Render(ctx, t2i.Request{Markdown: "# 来自 Go 的卡片
 
 宿主持有并共享 Renderer。Chromium 的任务槽共用浏览器，每个请求使用独立 BrowserContext；Blitz 每槽持有独立原生 Context。引擎首次使用时初始化，也可调用 `Warmup(engine)` 提前准备。`Close` 等待已进入的任务结束后关闭后端。
 
-使用 Blitz 时登记 `t2i.Blitz: {New: blitz.New}`，按[原生链接说明](native/README.zh-CN.md)构建。[库模式示例](examples/embedded/main.go)同时登记两个引擎。默认引擎为空时选 Blitz，请求省略引擎时沿用运行端配置；失败保留完整原因。
+使用 Blitz 时导入 `github.com/AlonaBot/htmlrender/sdk/backend/blitz`，登记 `t2i.Blitz: {New: blitz.New}`，按[原生链接说明](native/README.zh-CN.md)构建。默认引擎为空时选 Blitz，请求省略引擎时沿用运行端配置；失败保留完整原因。
 
 ## 随卡片传递字体与图片
 
@@ -98,11 +100,11 @@ result, err := c.Render(ctx, t2i.Request{
 ```fish
 asdf install
 make build
-./bin/t2i render demo/fixtures/bundled/card.html \
-    --assets-dir demo/fixtures/bundled --selector '#card' \
+./bin/t2i render tests/testdata/card/card.html \
+    --assets-dir tests/testdata/card --selector '#card' \
     --engine blitz --transparent -o card.png
-./bin/t2i render demo/fixtures/bundled/card.html \
-    --assets-dir demo/fixtures/bundled --selector '#card' \
+./bin/t2i render tests/testdata/card/card.html \
+    --assets-dir tests/testdata/card --selector '#card' \
     --engine chromium --endpoint https://render.example.com -o remote.png
 ```
 
@@ -112,10 +114,9 @@ make build
 ./bin/t2i start --concurrency 2
 ./bin/t2i status
 ./bin/t2i stop
-make demo
 ```
 
-同一系统用户、同一运行目录共用一个实例，启动设置保持至实例停止。默认目录为用户缓存目录下的 `t2i-go/default`，日志位于其中的 `service.log`。macOS/Linux 的控制命令通过私有 Unix socket 操作实例，`stop` 等待活动任务结束。`make demo` 在 `demo/output/` 生成长 Markdown、透明图、本地资源及 Chromium 脚本页面示例。
+同一系统用户、同一运行目录共用一个实例，启动设置保持至实例停止。默认目录为用户缓存目录下的 `t2i-go/default`，日志位于其中的 `service.log`。macOS/Linux 的控制命令通过私有 Unix socket 操作实例，`stop` 等待活动任务结束。
 
 渲染参数还包括 `--width`、`--height`、`--dpr`、`--clip x,y,width,height`、`--full-page=false`、`--format jpeg`、`--quality`、`--base-url` 与 `--resource-timeout-ms`。Selector 截取第一个匹配元素，与 Clip 互斥；省略时沿用原有整页或 viewport 行为，整页至少保留 viewport 高度，默认 viewport 为 800×720。DPR 决定输出缩放；PNG 支持透明背景，JPEG 合成白底。
 
@@ -139,7 +140,7 @@ set -x HTMLRENDER_TOKEN '自行管理的访问凭据'
 | `GET /text2img/data/<id>.png` | 读取持久化图片，也支持 `.jpeg` |
 | `GET /healthz` | 引擎和运行状态，省略凭据 |
 
-配置凭据后，渲染与取图均需 `Authorization: Bearer <token>`，健康检查继续公开。AstrBot 引用保持 `{"code":0,"message":"success","data":{"id":"data/<id>.png"}}`；图片保留至显式清理。错误保留完整内容。[AstrBot 调用示例](examples/astrbot_http.py)。
+配置凭据后，渲染与取图均需 `Authorization: Bearer <token>`，健康检查继续公开。AstrBot 引用保持 `{"code":0,"message":"success","data":{"id":"data/<id>.png"}}`；图片保留至显式清理。错误保留完整内容。
 
 应用内使用 HTTP Handler 时，直接返回图片可省略 `httpapi.Config.DataDir`；AstrBot `json=true` 需要指定目录，首次使用时创建。
 

@@ -1,16 +1,16 @@
 # 构建 Blitz 桥接
 
-HTTP 客户端和 Chromium 后端使用普通 Go 构建流程。导入 `backend/blitz` 的程序显式链接 Rust 静态库。
+HTTP 客户端和 Chromium 后端使用普通 Go 构建流程。导入 `sdk/backend/blitz` 的程序显式链接 Rust 静态库。
 
 ```fish
 make native
 set -x CGO_LDFLAGS "$PWD/native/blitz-c/target/release/libblitz.a"
-go build -o /tmp/htmlrender-embedded ./examples/embedded
+go build -o bin/t2i ./cmd/t2i
 ```
 
-其他 Go module 先在本仓库的可写源码检出中运行 `make native`，构建应用时通过 `CGO_LDFLAGS` 指定静态库绝对路径。Go module 缓存提供头文件与 Go 源码，原生构建产物保留在可写检出中。`make build` 和 `make demo` 在静态库比已有程序更新时删除程序，让 Go 重新链接并保留包编译缓存。其他应用仅修改 Rust 后，删除其程序再重新构建；原生测试使用 `go test -count=1` 重新链接并运行。原生开发期间使用构建后的程序，`go run` 可能复用缓存的旧程序。
+其他 Go module 先在本仓库的可写源码检出中运行 `make native`，构建应用时通过 `CGO_LDFLAGS` 指定静态库绝对路径。Go module 缓存提供头文件与 Go 源码，原生构建产物保留在可写检出中。`make build` 在静态库比已有程序更新时删除程序，让 Go 重新链接并保留包编译缓存。其他应用仅修改 Rust 后，删除其程序再重新构建；原生测试使用 `go test -count=1` 重新链接并运行。原生开发期间使用构建后的程序，`go run` 可能复用缓存的旧程序。
 
-需要 Rust 1.91+、C 编译器和 Go 1.27+；Linux 链接还需 Fontconfig 开发文件。验证平台为 macOS arm64、Linux amd64；CLI 本地服务控制通过 macOS/Linux 的 Unix socket 实现。
+需要 Rust 1.91+、C 编译器和 Go 1.27.1+；Linux 链接还需 Fontconfig 开发文件。验证平台为 macOS arm64、Linux amd64；CLI 本地服务控制通过 macOS/Linux 的 Unix socket 实现。
 
 桥接从 xo/blitz-c 的 `e60aa39a95e8465817926550de5eb21afe531f28` 精简而来，Go 绑定来自 xo/blitz v0.5.0，各自许可保留在原目录。桥接仅提供上下文管理、HTML 渲染、RGBA 内存管理、渲染选项和错误读取；Markdown 转换和图片编码统一由 Go 实现。升级时核对资源失败、超时、长图尺寸错误的传播、非整数 DPR 取整及 Selector 截图。
 

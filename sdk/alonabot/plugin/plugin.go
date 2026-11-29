@@ -4,7 +4,7 @@ package plugin
 import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/service"
-	render "github.com/AlonaBot/htmlrender/alonabot"
+	render "github.com/AlonaBot/htmlrender/sdk/alonabot"
 )
 
 // New 登记连接配置 Service，允许已启用插件取得服务地址和凭据。

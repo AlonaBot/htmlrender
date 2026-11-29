@@ -1,4 +1,4 @@
-// Package profilecard 演示通过共享配置直连服务并回复资料卡。
+// Package profilecard 为集成测试提供通过共享配置渲染并回复资料卡的插件。
 package profilecard
 
 import (
@@ -8,8 +8,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	t2i "github.com/AlonaBot/htmlrender"
-	render "github.com/AlonaBot/htmlrender/alonabot"
-	card "github.com/AlonaBot/htmlrender/demo/fixtures/bundled"
+	render "github.com/AlonaBot/htmlrender/sdk/alonabot"
+	card "github.com/AlonaBot/htmlrender/tests/testdata/card"
 )
 
 // New 注册 /profile [name]，素材随请求传递，生成结果经通用媒体接口发送。

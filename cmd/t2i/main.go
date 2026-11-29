@@ -16,11 +16,11 @@ import (
 	"syscall"
 
 	"github.com/AlonaBot/htmlrender"
-	"github.com/AlonaBot/htmlrender/backend/blitz"
-	"github.com/AlonaBot/htmlrender/backend/chromium"
-	"github.com/AlonaBot/htmlrender/client"
-	"github.com/AlonaBot/htmlrender/httpapi"
-	"github.com/AlonaBot/htmlrender/local"
+	"github.com/AlonaBot/htmlrender/internal/local"
+	"github.com/AlonaBot/htmlrender/sdk/backend/blitz"
+	"github.com/AlonaBot/htmlrender/sdk/backend/chromium"
+	"github.com/AlonaBot/htmlrender/sdk/client"
+	"github.com/AlonaBot/htmlrender/sdk/httpapi"
 )
 
 func main() {
