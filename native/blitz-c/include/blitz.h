@@ -3,7 +3,7 @@
  * Threading: BlitzContext is safe to share across threads; renders are
  * serialised internally. Error messages are per-thread.
  *
- * Ownership: every non-NULL BlitzImage / BlitzBuffer written by this library
+ * Ownership: every non-NULL BlitzImage written by this library
  * must be released with the matching blitz_*_free. Do not call free().
  */
 #ifndef BLITZ_H
@@ -19,9 +19,7 @@ extern "C" {
 #define BLITZ_OK                 0
 #define BLITZ_ERR_INVALID_ARG   -1
 #define BLITZ_ERR_INVALID_UTF8  -2
-#define BLITZ_ERR_INVALID_URL   -3
 #define BLITZ_ERR_NETWORK       -4
-#define BLITZ_ERR_IO            -5
 #define BLITZ_ERR_RENDER        -6
 #define BLITZ_ERR_PANIC         -7
 
@@ -66,14 +64,6 @@ typedef struct {
     uint32_t stride; /* bytes per row */
 } BlitzImage;
 
-typedef struct {
-    uint8_t *data;
-    size_t   len;
-    size_t   cap;    /* allocator bookkeeping; do not modify */
-} BlitzBuffer;
-
-const char *blitz_version(void);
-
 /* Message for the last failure on this thread, or NULL. Invalidated by the
  * next blitz_* call on this thread. */
 const char *blitz_last_error_message(void);
@@ -91,38 +81,7 @@ int blitz_render_html(BlitzContext       *ctx,
                       const BlitzRenderOptions *opts,
                       BlitzImage         *out);
 
-int blitz_render_url(BlitzContext       *ctx,
-                     const char         *url,
-                     const BlitzRenderOptions *opts,
-                     BlitzImage         *out);
-
-/* Render markdown (GFM: tables, footnotes, strikethrough, task lists).
- *
- * stylesheet: NULL -> built-in sheet, "" -> unstyled, otherwise used verbatim.
- * base_url:   nullable; needed for relative image paths.
- */
-int blitz_render_markdown(BlitzContext       *ctx,
-                          const char         *markdown,
-                          const char         *base_url,   /* nullable */
-                          const char         *stylesheet, /* nullable */
-                          const BlitzRenderOptions *opts,
-                          BlitzImage         *out);
-
-/* Markdown -> styled HTML document, no rendering. The buffer holds UTF-8 and is
- * NOT NUL-terminated; use out->len. Free with blitz_buffer_free. */
-int blitz_markdown_to_html(const char  *markdown,
-                           const char  *stylesheet, /* nullable */
-                           BlitzBuffer *out);
-
-/* Static, never freed. */
-const char *blitz_default_markdown_stylesheet(void);
-
-/* dpi == 0 -> 144 */
-int blitz_image_encode_png(const BlitzImage *image, uint32_t dpi, BlitzBuffer *out);
-int blitz_image_write_png(const BlitzImage *image, const char *path, uint32_t dpi);
-
 void blitz_image_free(BlitzImage *image);
-void blitz_buffer_free(BlitzBuffer *buf);
 
 #ifdef __cplusplus
 }

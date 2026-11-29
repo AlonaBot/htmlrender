@@ -4,15 +4,15 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.91.0"
 license = "MIT OR Apache-2.0"
-description = "C ABI bindings for headless Blitz HTML rendering"
-repository = "https://github.com/dioxuslabs/blitz"
+description = "HTML/RGBA bridge for htmlrender's Go Blitz backend"
+repository = "https://github.com/AlonaBot/htmlrender"
 publish = false
 
 # The crate is named `blitz-c`, but the *library* is named `blitz`, and that is
-# what determines the artifact name: libblitz.a / libblitz.so / blitz.lib.
+# what determines the static archive name: libblitz.a / blitz.lib.
 [lib]
 name = "blitz"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["staticlib"]
 
 # This crate is its own workspace root. Required, not cosmetic: cargo only
 # honours [patch] in a workspace root manifest, and the patch below is load
@@ -53,7 +53,6 @@ anyrender_vello_cpu = { git = "https://github.com/DioxusLabs/anyrender", branch 
 # `Rect` and `Color` cross the boundary between them.
 peniko = "0.6.0"
 
-png = "0.18"
 url = "2.5"
 
 # TLS has to be opted into explicitly, or every https:// fetch fails at runtime.
@@ -69,7 +68,7 @@ url = "2.5"
 # enables reqwest's `default-tls` or `native-tls` brings OpenSSL back in and you
 # get -lssl -lcrypto at link time, with no way to opt out from this manifest.
 # That is why blitz-net is not a dependency (see the note above). Verify with
-# `make check-tls`.
+# `cargo tree -e features`.
 reqwest = { version = "0.13", default-features = false, features = [
     "webpki-roots",
     "charset",
@@ -90,13 +89,7 @@ rustls = { version = "0.23", default-features = false, features = [
     "std",
     "tls12",
 ], optional = true }
-# `sync` is for the per-origin request semaphore in src/net.rs.
-tokio = { version = "1.42", features = ["rt-multi-thread", "time", "sync"] }
-
-# Markdown -> HTML.
-pulldown-cmark = "0.13"
-
-tracing-subscriber = { version = "0.3", optional = true }
+tokio = { version = "1.42", features = ["rt-multi-thread", "time"] }
 
 # fontique is already in the graph through blitz. It is named here only so that
 # the `fontconfig-dlopen` feature below can switch on its feature of that name.
@@ -120,13 +113,9 @@ default = ["tls-aws-lc"]
 #   some assembly, but it vendors everything and adds no system dependency.
 #
 # Neither removes -lssl -lcrypto on its own if something else in the graph pulls
-# native-tls. Run `make check-tls` to confirm.
+# native-tls. Inspect `cargo tree -e features` when changing TLS dependencies.
 tls-aws-lc = ["reqwest/rustls"]
 tls-ring = ["reqwest/rustls-no-provider", "dep:rustls"]
-
-# Route Blitz's `tracing` output to stderr. Off by default: a library linked
-# into a host process should not install global subscribers uninvited.
-tracing = ["dep:tracing-subscriber"]
 
 # Load fontconfig with dlopen at run time instead of linking it. Off by default.
 #
@@ -150,26 +139,3 @@ fontconfig-dlopen = ["dep:fontique", "fontique/fontconfig-dlopen"]
 glifo = { git = "https://github.com/dioxuslabs/vello", rev = "be500db2b3a9cb3613de0e2c43f9358635c1f309" }
 vello_common = { git = "https://github.com/dioxuslabs/vello", rev = "be500db2b3a9cb3613de0e2c43f9358635c1f309" }
 vello_cpu = { git = "https://github.com/dioxuslabs/vello", rev = "be500db2b3a9cb3613de0e2c43f9358635c1f309" }
-
-# --- Profiles -----------------------------------------------------------------
-# Previously inherited from the blitz workspace; redefined here. Note that none
-# of these set `panic = "abort"`. The FFI layer relies on `catch_unwind` to stop
-# panics crossing into Go, and abort would turn a recoverable error into a dead
-# process.
-
-[profile.profile]
-inherits = "release"
-debug = true
-
-[profile.production]
-inherits = "release"
-opt-level = 3
-debug = false
-lto = true
-codegen-units = 1
-strip = true
-incremental = false
-
-[profile.p2]
-inherits = "production"
-opt-level = 2

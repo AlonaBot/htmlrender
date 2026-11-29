@@ -35,11 +35,10 @@ jobs:
       - name: Build the pinned Blitz bridge
         run: |
           cargo build --manifest-path native/blitz-c/Cargo.toml --release --locked --no-default-features --features tls-ring
-          go clean -cache
       - name: Build and check the Go packages
         run: |
           test -z "$(gofmt -l $(git ls-files '*.go'))"
-          go test ./...
+          go test -count=1 ./...
           go build -o bin/t2i ./cmd/t2i
           CGO_ENABLED=0 go build ./client ./httpapi ./backend/chromium ./local
       - name: Render through both engines and HTTP, with race detection

@@ -21,9 +21,9 @@ import (
 	"github.com/AlonaBot/htmlrender"
 )
 
-// Config 指定持久化图片目录与可选 Bearer 凭据。
+// Config 指定可选的持久化图片目录与 Bearer 凭据。
 type Config struct {
-	DataDir string
+	DataDir string // AstrBot json=true 时使用；为空时仅返回图片字节。
 	Token   string
 }
 
@@ -37,9 +37,6 @@ type API struct {
 
 // New 注册通用渲染、AstrBot 和健康检查入口。
 func New(renderer *t2i.Renderer, config Config) (*API, error) {
-	if err := os.MkdirAll(config.DataDir, 0700); err != nil {
-		return nil, err
-	}
 	a := &API{renderer: renderer, dataDir: config.DataDir, mux: http.NewServeMux(), token: config.Token}
 	a.mux.HandleFunc("POST /v1/render", a.render)
 	a.mux.HandleFunc("POST /text2img/generate", a.generate)
@@ -116,6 +113,16 @@ func (a *API) generate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, &t2i.InputError{Message: "render templates in the caller and submit html"})
 		return
 	}
+	if request.JSON {
+		if a.dataDir == "" {
+			writeError(w, &t2i.InputError{Message: "json=true requires a configured data directory"})
+			return
+		}
+		if err := os.MkdirAll(a.dataDir, 0700); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
 	opts := request.Options.Options
 	if level := request.Options.ScaleLevel; level != "" {
 		switch level {
@@ -180,7 +187,7 @@ var imageID = regexp.MustCompile(`^[0-9a-f]{32}\.(png|jpeg)$`)
 
 func (a *API) image(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if !imageID.MatchString(id) {
+	if a.dataDir == "" || !imageID.MatchString(id) {
 		writeJSON(w, 404, map[string]any{"code": 1, "message": "file not found", "data": map[string]any{}})
 		return
 	}

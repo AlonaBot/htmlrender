@@ -10,7 +10,6 @@
 //! It also means `net_timeout` and `user_agent` apply to sub-resources.
 //! blitz-net ignored both: it hardcoded its own User-Agent and set no timeout.
 
-use std::collections::HashMap;
 use std::ffi::c_int;
 use std::future::poll_fn;
 use std::pin::pin;
@@ -20,14 +19,8 @@ use std::task::Poll;
 
 use blitz_traits::net::{Body, Bytes, NetHandler, NetProvider, Request};
 use data_url::DataUrl;
-use tokio::sync::Semaphore;
 
 use crate::{BLITZ_ERR_NETWORK, ResolvedOptions};
-
-/// Matches real browsers' per-origin cap of 6.
-const PER_HOST_MAX_CONCURRENT: usize = 6;
-
-type HostLimits = Arc<Mutex<HashMap<String, Arc<Semaphore>>>>;
 
 pub(crate) struct Provider {
     client: reqwest::Client,
@@ -35,7 +28,6 @@ pub(crate) struct Provider {
     /// polls this to decide when assets have stopped arriving.
     pending: Arc<AtomicUsize>,
     started: AtomicUsize,
-    per_host_limits: HostLimits,
     failures: Arc<Mutex<Vec<String>>>,
 }
 
@@ -51,7 +43,6 @@ impl Provider {
             client,
             pending: Arc::new(AtomicUsize::new(0)),
             started: AtomicUsize::new(0),
-            per_host_limits: Arc::new(Mutex::new(HashMap::new())),
             failures: Arc::new(Mutex::new(Vec::new())),
         })
     }
@@ -74,7 +65,6 @@ impl NetProvider for Provider {
     fn fetch(&self, _doc_id: usize, request: Request, handler: Box<dyn NetHandler>) {
         self.started.fetch_add(1, Ordering::SeqCst);
         let client = self.client.clone();
-        let per_host_limits = self.per_host_limits.clone();
         let guard = PendingGuard::new(self.pending.clone());
         let signal = request.signal.clone();
         let failures = self.failures.clone();
@@ -85,7 +75,7 @@ impl NetProvider for Provider {
                 // future; do the same, since an AbortSignal is a bare
                 // AtomicBool with no waker to await on.
                 Some(signal) => {
-                    let mut fut = pin!(fetch_inner(client, request, per_host_limits));
+                    let mut fut = pin!(fetch_inner(client, request));
                     poll_fn(|cx| {
                         if signal.aborted() {
                             return Poll::Ready(Err("aborted".to_owned()));
@@ -94,7 +84,7 @@ impl NetProvider for Provider {
                     })
                     .await
                 }
-                None => fetch_inner(client, request, per_host_limits).await,
+                None => fetch_inner(client, request).await,
             };
 
             match result {
@@ -128,11 +118,7 @@ impl Drop for PendingGuard {
     }
 }
 
-async fn fetch_inner(
-    client: reqwest::Client,
-    request: Request,
-    per_host_limits: HostLimits,
-) -> Result<(String, Bytes), String> {
+async fn fetch_inner(client: reqwest::Client, request: Request) -> Result<(String, Bytes), String> {
     match request.url.scheme() {
         "data" => {
             let url = DataUrl::process(request.url.as_str())
@@ -151,31 +137,13 @@ async fn fetch_inner(
                 std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
             Ok((request.url.to_string(), Bytes::from(bytes)))
         }
-        _ => fetch_http(client, request, per_host_limits).await,
+        _ => fetch_http(client, request).await,
     }
 }
 
-async fn fetch_http(
-    client: reqwest::Client,
-    request: Request,
-    per_host_limits: HostLimits,
-) -> Result<(String, Bytes), String> {
+async fn fetch_http(client: reqwest::Client, request: Request) -> Result<(String, Bytes), String> {
     let url = request.url;
     let content_type = request.content_type;
-
-    // Held for the life of the request, so a page referencing hundreds of
-    // images doesn't open hundreds of connections to one origin.
-    let semaphore = {
-        let mut limits = per_host_limits.lock().unwrap();
-        limits
-            .entry(url.host_str().unwrap_or_default().to_owned())
-            .or_insert_with(|| Arc::new(Semaphore::new(PER_HOST_MAX_CONCURRENT)))
-            .clone()
-    };
-    let _permit = semaphore
-        .acquire()
-        .await
-        .map_err(|e| format!("per-host semaphore: {e}"))?;
 
     let mut req = client.request(request.method, url).headers(request.headers);
     if let Some(content_type) = content_type.as_deref() {

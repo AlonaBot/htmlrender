@@ -1,9 +1,7 @@
 //! C ABI for headless Blitz rendering.
 //!
-//! This is `examples/screenshot.rs` turned inside out: instead of a `main` that
-//! reads argv and writes a PNG next to the manifest, it exposes a handful of
-//! `extern "C"` entry points that render HTML to an RGBA buffer and let the
-//! caller decide what to do with the pixels.
+//! The Go backend owns Markdown conversion and image encoding. This bridge
+//! owns the Blitz context, HTML rendering, RGBA buffers, and native errors.
 //!
 //! Design constraints that come from being a static library rather than a binary:
 //!
@@ -26,12 +24,10 @@
 
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
 use std::ptr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-mod markdown;
 mod net;
 
 use anyrender::{PaintScene as _, render_to_buffer};
@@ -42,7 +38,6 @@ use blitz_paint::paint_scene;
 use blitz_traits::shell::{ColorScheme, Viewport};
 use peniko::Fill;
 use peniko::kurbo::Rect;
-use url::Url;
 
 const DEFAULT_USER_AGENT: &str =
     "Mozilla/5.0 (X11; Linux x86_64; rv:60.0) Gecko/20100101 Firefox/81.0";
@@ -54,9 +49,7 @@ const DEFAULT_USER_AGENT: &str =
 pub const BLITZ_OK: c_int = 0;
 pub const BLITZ_ERR_INVALID_ARG: c_int = -1;
 pub const BLITZ_ERR_INVALID_UTF8: c_int = -2;
-pub const BLITZ_ERR_INVALID_URL: c_int = -3;
 pub const BLITZ_ERR_NETWORK: c_int = -4;
-pub const BLITZ_ERR_IO: c_int = -5;
 pub const BLITZ_ERR_RENDER: c_int = -6;
 pub const BLITZ_ERR_PANIC: c_int = -7;
 
@@ -135,12 +128,6 @@ pub extern "C" fn blitz_last_error_message() -> *const c_char {
         Some(c) => c.as_ptr(),
         None => ptr::null(),
     })
-}
-
-/// Semver string of the library. Static; never freed.
-#[unsafe(no_mangle)]
-pub extern "C" fn blitz_version() -> *const c_char {
-    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
 }
 
 // ---------------------------------------------------------------------------
@@ -365,23 +352,6 @@ impl Default for BlitzImage {
     }
 }
 
-/// An owned byte run (encoded PNG, typically).
-#[repr(C)]
-pub struct BlitzBuffer {
-    pub data: *mut u8,
-    pub len: usize,
-    pub cap: usize,
-}
-
-fn vec_into_buffer(v: Vec<u8>) -> BlitzBuffer {
-    let mut v = std::mem::ManuallyDrop::new(v);
-    BlitzBuffer {
-        data: v.as_mut_ptr(),
-        len: v.len(),
-        cap: v.capacity(),
-    }
-}
-
 /// Release an image returned by `blitz_render_*`. Idempotent; NULL-safe.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn blitz_image_free(image: *mut BlitzImage) {
@@ -393,21 +363,6 @@ pub unsafe extern "C" fn blitz_image_free(image: *mut BlitzImage) {
         drop(unsafe { Vec::from_raw_parts(img.data, img.len, img.cap) });
     }
     *img = BlitzImage::empty();
-}
-
-/// Release a buffer returned by `blitz_image_encode_png`. Idempotent; NULL-safe.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn blitz_buffer_free(buf: *mut BlitzBuffer) {
-    if buf.is_null() {
-        return;
-    }
-    let b = unsafe { &mut *buf };
-    if !b.data.is_null() {
-        drop(unsafe { Vec::from_raw_parts(b.data, b.len, b.cap) });
-    }
-    b.data = ptr::null_mut();
-    b.len = 0;
-    b.cap = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -518,163 +473,6 @@ pub unsafe extern "C" fn blitz_render_html(
         let image = render(ctx, html, base, &options)?;
         *out = image;
         Ok(())
-    })
-}
-
-/// Fetch a URL and render it. Handles `file:` locally and everything else over
-/// HTTP. A bare host like `example.com` is upgraded to `https://example.com`,
-/// matching the screenshot example's behaviour.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn blitz_render_url(
-    ctx: *mut BlitzContext,
-    url: *const c_char,
-    opts: *const BlitzRenderOptions,
-    out: *mut BlitzImage,
-) -> c_int {
-    clear_error();
-    guard(|| {
-        let ctx = require_ctx(ctx)?;
-        let out = require_out(out)?;
-        let url_str = cstr(url, "url")?;
-        let options = unsafe { ResolvedOptions::from_raw(opts) }?;
-
-        let parsed = Url::parse(url_str)
-            .or_else(|_| Url::parse(&format!("https://{url_str}")))
-            .map_err(|e| {
-                (
-                    BLITZ_ERR_INVALID_URL,
-                    format!("invalid url {url_str:?}: {e}"),
-                )
-            })?;
-        let canonical = parsed.to_string();
-
-        let html = fetch(ctx, &parsed, &options)?;
-
-        let _lock = ctx.render_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let image = render(ctx, &html, Some(canonical), &options)?;
-        *out = image;
-        Ok(())
-    })
-}
-
-/// Render a markdown document, passed as a NUL-terminated UTF-8 string.
-///
-/// The markdown is converted to HTML and styled, then goes through the same
-/// path as `blitz_render_html`. GFM tables, footnotes, strikethrough, task lists
-/// and smart punctuation are enabled.
-///
-/// `stylesheet` selects the CSS:
-///   * NULL          - use the built-in stylesheet
-///   * ""            - no stylesheet at all (unstyled document)
-///   * anything else - use it verbatim, replacing the built-in one
-///
-/// `base_url` may be NULL. Supply it if the markdown references relative image
-/// paths — a `file://` directory URL works for local files, and note that
-/// images only load when `enable_net` is set.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn blitz_render_markdown(
-    ctx: *mut BlitzContext,
-    markdown: *const c_char,
-    base_url: *const c_char,
-    stylesheet: *const c_char,
-    opts: *const BlitzRenderOptions,
-    out: *mut BlitzImage,
-) -> c_int {
-    clear_error();
-    guard(|| {
-        let ctx = require_ctx(ctx)?;
-        let out = require_out(out)?;
-        let source = cstr(markdown, "markdown")?;
-        let base = if base_url.is_null() {
-            None
-        } else {
-            Some(cstr(base_url, "base_url")?.to_owned())
-        };
-        let css = if stylesheet.is_null() {
-            None
-        } else {
-            Some(cstr(stylesheet, "stylesheet")?)
-        };
-        let options = unsafe { ResolvedOptions::from_raw(opts) }?;
-
-        let html = markdown::to_html_document(source, css);
-
-        let _lock = ctx.render_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let image = render(ctx, &html, base, &options)?;
-        *out = image;
-        Ok(())
-    })
-}
-
-/// Convert markdown to a styled HTML document without rendering it.
-///
-/// Useful for debugging a layout problem, or for handing the HTML to something
-/// else. The buffer holds UTF-8 and is *not* NUL-terminated; use `len`. Release
-/// it with `blitz_buffer_free`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn blitz_markdown_to_html(
-    markdown: *const c_char,
-    stylesheet: *const c_char,
-    out: *mut BlitzBuffer,
-) -> c_int {
-    clear_error();
-    guard(|| {
-        if out.is_null() {
-            return Err((BLITZ_ERR_INVALID_ARG, "out is NULL".to_owned()));
-        }
-        let source = cstr(markdown, "markdown")?;
-        let css = if stylesheet.is_null() {
-            None
-        } else {
-            Some(cstr(stylesheet, "stylesheet")?)
-        };
-        let html = markdown::to_html_document(source, css);
-        unsafe { *out = vec_into_buffer(html.into_bytes()) };
-        Ok(())
-    })
-}
-
-/// The built-in markdown stylesheet, as a static NUL-terminated string. Never
-/// freed. Handy as a starting point for a customised sheet.
-#[unsafe(no_mangle)]
-pub extern "C" fn blitz_default_markdown_stylesheet() -> *const c_char {
-    markdown::DEFAULT_STYLESHEET_NUL.as_ptr().cast()
-}
-
-fn fetch(
-    ctx: &BlitzContext,
-    url: &Url,
-    options: &ResolvedOptions,
-) -> Result<String, (c_int, String)> {
-    if url.scheme() == "file" {
-        let path = url
-            .to_file_path()
-            .map_err(|_| (BLITZ_ERR_INVALID_URL, format!("bad file url: {url}")))?;
-        let bytes = std::fs::read(&path)
-            .map_err(|e| (BLITZ_ERR_IO, format!("read {}: {e}", path.display())))?;
-        return String::from_utf8(bytes)
-            .map_err(|e| (BLITZ_ERR_INVALID_UTF8, format!("{url} is not UTF-8: {e}")));
-    }
-
-    let url = url.clone();
-    let user_agent = options.user_agent.clone();
-    let timeout = options.net_timeout;
-
-    ctx.runtime.block_on(async move {
-        let client = reqwest::Client::builder()
-            .timeout(timeout)
-            .build()
-            .map_err(|e| (BLITZ_ERR_NETWORK, format!("http client: {e}")))?;
-        let response = client
-            .get(url.clone())
-            .header("User-Agent", user_agent)
-            .send()
-            .await
-            .map_err(|e| (BLITZ_ERR_NETWORK, format!("GET {url}: {e}")))?;
-        response
-            .text()
-            .await
-            .map_err(|e| (BLITZ_ERR_NETWORK, format!("body of {url}: {e}")))
     })
 }
 
@@ -886,79 +684,6 @@ fn render(
 }
 
 // ---------------------------------------------------------------------------
-// PNG encoding
-// ---------------------------------------------------------------------------
-
-/// Encode an image as PNG into a freshly allocated buffer.
-/// `dpi` of 0 -> 144, matching the screenshot example.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn blitz_image_encode_png(
-    image: *const BlitzImage,
-    dpi: u32,
-    out: *mut BlitzBuffer,
-) -> c_int {
-    clear_error();
-    guard(|| {
-        if out.is_null() {
-            return Err((BLITZ_ERR_INVALID_ARG, "out is NULL".to_owned()));
-        }
-        let img = unsafe { require_image(image) }?;
-        let mut encoded = Vec::with_capacity(img.len / 4);
-        write_png(&mut encoded, img, dpi)?;
-        unsafe { *out = vec_into_buffer(encoded) };
-        Ok(())
-    })
-}
-
-/// Encode an image as PNG straight to a filesystem path, skipping the
-/// intermediate allocation.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn blitz_image_write_png(
-    image: *const BlitzImage,
-    path: *const c_char,
-    dpi: u32,
-) -> c_int {
-    clear_error();
-    guard(|| {
-        let img = unsafe { require_image(image) }?;
-        let path = cstr(path, "path")?;
-        let file = std::fs::File::create(Path::new(path))
-            .map_err(|e| (BLITZ_ERR_IO, format!("create {path}: {e}")))?;
-        write_png(std::io::BufWriter::new(file), img, dpi)
-    })
-}
-
-fn write_png<W: std::io::Write>(
-    writer: W,
-    img: &BlitzImage,
-    dpi: u32,
-) -> Result<(), (c_int, String)> {
-    let dpi = if dpi == 0 { 144.0 } else { dpi as f64 };
-    let ppm = (dpi * 39.3701) as u32;
-
-    let pixels = unsafe { std::slice::from_raw_parts(img.data, img.len) };
-
-    let mut encoder = png::Encoder::new(writer, img.width, img.height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_pixel_dims(Some(png::PixelDimensions {
-        xppu: ppm,
-        yppu: ppm,
-        unit: png::Unit::Meter,
-    }));
-
-    let mut writer = encoder
-        .write_header()
-        .map_err(|e| (BLITZ_ERR_IO, format!("png header: {e}")))?;
-    writer
-        .write_image_data(pixels)
-        .map_err(|e| (BLITZ_ERR_IO, format!("png data: {e}")))?;
-    writer
-        .finish()
-        .map_err(|e| (BLITZ_ERR_IO, format!("png finish: {e}")))
-}
-
-// ---------------------------------------------------------------------------
 // Boundary helpers
 // ---------------------------------------------------------------------------
 
@@ -1001,17 +726,6 @@ fn require_out(out: *mut BlitzImage) -> Result<&'static mut BlitzImage, (c_int, 
     Ok(unsafe { &mut *out })
 }
 
-unsafe fn require_image(image: *const BlitzImage) -> Result<&'static BlitzImage, (c_int, String)> {
-    if image.is_null() {
-        return Err((BLITZ_ERR_INVALID_ARG, "image is NULL".to_owned()));
-    }
-    let img = unsafe { &*image };
-    if img.data.is_null() || img.len == 0 {
-        return Err((BLITZ_ERR_INVALID_ARG, "image is empty".to_owned()));
-    }
-    Ok(img)
-}
-
 fn cstr<'a>(p: *const c_char, name: &str) -> Result<&'a str, (c_int, String)> {
     if p.is_null() {
         return Err((BLITZ_ERR_INVALID_ARG, format!("{name} is NULL")));
@@ -1019,14 +733,6 @@ fn cstr<'a>(p: *const c_char, name: &str) -> Result<&'a str, (c_int, String)> {
     unsafe { CStr::from_ptr(p) }
         .to_str()
         .map_err(|_| (BLITZ_ERR_INVALID_UTF8, format!("{name} is not valid UTF-8")))
-}
-
-/// Optional: install a stderr `tracing` subscriber. Only available with the
-/// `tracing` feature, and only meaningful once per process.
-#[cfg(feature = "tracing")]
-#[unsafe(no_mangle)]
-pub extern "C" fn blitz_init_tracing() {
-    let _ = tracing_subscriber::fmt::try_init();
 }
 
 #[cfg(test)]

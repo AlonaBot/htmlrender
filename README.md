@@ -141,6 +141,8 @@ Run the renderer as a dedicated user in an isolated container or VM, with only t
 
 With a configured token, rendering and stored-image reads require `Authorization: Bearer <token>`. The health endpoint remains public. AstrBot references retain `{"code":0,"message":"success","data":{"id":"data/<id>.png"}}`; images remain until explicitly cleaned. Errors retain their complete message. [AstrBot caller example](examples/astrbot_http.py).
 
+When embedding the HTTP handler, `httpapi.Config.DataDir` is optional for image responses. AstrBot `json=true` requires it and creates the directory on first use.
+
 Queued requests respond to context cancellation. Chromium cancels the request's browser context. An in-progress Blitz native call completes before its slot is released and cancellation is reported. Closing a client releases its idle connections and leaves the service running.
 
 ## Local resource sample
