@@ -25,10 +25,8 @@ var dependencies = map[string][]string{
 	"sdk/httpapi":          {"sdk/htmlrender"},
 	"sdk/backend/chromium": {"sdk/htmlrender"},
 	"sdk/backend/blitz":    {"sdk/htmlrender", "internal/blitznative"},
-	"sdk/alonabot":         {"sdk/client"},
-	"sdk/alonabot/plugin":  {"sdk/alonabot"},
 	"internal/local":       {"sdk/htmlrender", "sdk/client"},
-	"cmd/htmlrender":       {"sdk/htmlrender", "sdk/client", "sdk/httpapi", "sdk/backend/blitz", "sdk/backend/chromium", "internal/local"},
+	"cmd/h2i":              {"sdk/htmlrender", "sdk/client", "sdk/httpapi", "sdk/backend/blitz", "sdk/backend/chromium", "internal/local"},
 }
 
 var localLink = regexp.MustCompile(`\[[^\]]*\]\(([^)]+)\)`)

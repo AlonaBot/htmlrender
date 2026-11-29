@@ -33,7 +33,7 @@ docker run --rm --init -p 127.0.0.1:8999:8999 \
     -v htmlrender-data:/var/lib/htmlrender htmlrender:local
 ```
 
-The default command is `htmlrender serve`, listening on container address `0.0.0.0:8999`. Select either backend with a request's `engine`. When overriding the command, retain the runtime, image-directory and browser arguments you need; see `htmlrender help`.
+The default command is `h2i serve`, listening on container address `0.0.0.0:8999`. Select either backend with a request's `engine`. When overriding the command, retain the runtime, image-directory and browser arguments you need; see `h2i help`.
 
 ## Call and inspect the service
 
@@ -45,6 +45,6 @@ The default command is `htmlrender serve`, listening on container address `0.0.0
 
 Chromium has no usable process sandbox in the default Docker environment. The image's dedicated launcher explicitly passes `--no-sandbox`; the outer container, mounts and network configuration provide this image's runtime isolation. Callers must be trusted.
 
-Chromium can run page scripts. Both backends can load resources available to the rendering account. Use trusted callers, mount only the state, fonts and resources needed by the renderer, and control network access for the deployment. Handle tokens obtained from the configuration plugin as credentials.
+Chromium can run page scripts. Both backends can load resources available to the rendering account. Use trusted callers, mount only the state, fonts and resources needed by the renderer, and control network access for the deployment. Store each business plugin's token as a secret in its own configuration.
 
 Closing an SDK client leaves the shared service running. SIGTERM makes the CLI wait for admitted tasks and close its backends. Compose uses an init process for browser child processes. Use a separate project and synthetic data for verification, then stop the test instance.

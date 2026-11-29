@@ -33,7 +33,7 @@ docker run --rm --init -p 127.0.0.1:8999:8999 \
     -v htmlrender-data:/var/lib/htmlrender htmlrender:local
 ```
 
-镜像默认运行 `htmlrender serve`，监听容器内 `0.0.0.0:8999`，两个后端都可通过请求的 `engine` 选择。覆盖命令时保留需要的 `--runtime-dir`、`--data-dir` 和 `--chrome` 设置；命令参数见 `htmlrender help`。
+镜像默认运行 `h2i serve`，监听容器内 `0.0.0.0:8999`，两个后端都可通过请求的 `engine` 选择。覆盖命令时保留需要的 `--runtime-dir`、`--data-dir` 和 `--chrome` 设置；命令参数见 `h2i help`。
 
 ## 请求与验证
 
@@ -45,6 +45,6 @@ docker run --rm --init -p 127.0.0.1:8999:8999 \
 
 默认 Docker 环境中的 Chromium 缺少可用进程沙箱。镜像内的专用启动脚本显式传入 `--no-sandbox`；外层容器、挂载和网络配置构成该镜像的运行隔离，接入的调用方须受信。
 
-Chromium 能执行提交页面的脚本；两个后端都能加载渲染账号可访问的资源。服务用于受信调用方，容器只挂载运行所需状态、字体和素材，网络访问按部署需要控制。配置插件取得的 Token 按凭据处理。
+Chromium 能执行提交页面的脚本；两个后端都能加载渲染账号可访问的资源。服务用于受信调用方，容器只挂载运行所需状态、字体和素材，网络访问按部署需要控制。各业务插件在自己的配置中将 Token 标记为 secret。
 
 SDK 的客户端关闭不停止共享服务。CLI 收到 SIGTERM 后等待已进入的任务退出并关闭后端；Compose 使用 init 进程处理浏览器子进程。验证时使用独立项目与合成数据，完成后关闭测试实例。

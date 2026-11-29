@@ -8,14 +8,17 @@ User-visible changes are recorded under Unreleased until a version is published.
 
 - Dockerfile and Docker Compose deployment with Chromium, Blitz, Chinese fonts, service health and persistent image storage.
 - Repository architecture, development and deployment guides, coding standards, comment workflow and executable engineering checks.
+- Custom HTML and template guides using Go's `html/template`, bundled resources and the existing SDK.
 
 ### Changed
 
 - **Breaking:** rename the Go package from `t2i` to `htmlrender` and move its import from `github.com/AlonaBot/htmlrender` to `github.com/AlonaBot/htmlrender/sdk/htmlrender`.
-- **Breaking:** rename the CLI from `t2i` to `htmlrender`; build it with `make build` and update executable paths in service commands. The existing default local runtime directory remains compatible.
-- Public clients, backends, HTTP handlers and AlonaBot integration live under `github.com/AlonaBot/htmlrender/sdk/...`. All packages share one Go module and its existing pinned dependencies.
+- **Breaking:** rename the CLI to `h2i`, with its source under `cmd/h2i`; build it with `make build` and update executable paths in service commands. The Go package remains `htmlrender` and the existing default local runtime directory remains compatible.
+- **Breaking:** `h2i render` renders in process by default and exits after writing the image. Remove `--embedded` from existing commands; use `--endpoint` to call a service explicitly. Persistent services are started through `start` or `serve`.
+- Public clients, backends and HTTP handlers live under `github.com/AlonaBot/htmlrender/sdk/...`. All packages share one Go module and its existing pinned dependencies.
 
 ### Removed
 
+- **Breaking:** remove the AlonaBot configuration plugin and `sdk/alonabot` connection service. Business plugins now configure their own endpoint and token and connect through `sdk/client`.
 - Duplicate demo and example programs. Usage remains in the README; integration resources live under `tests/testdata`.
 - The checked-in Blitz DOM source copy. Cargo resolves the pinned upstream dependency; image decoding follows upstream behavior described in the README.

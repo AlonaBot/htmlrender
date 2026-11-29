@@ -5,7 +5,7 @@ The HTTP client and Chromium backend build with ordinary Go tooling. Application
 ```fish
 make native
 set -x CGO_LDFLAGS "$PWD/native/blitz-c/target/release/libblitz.a"
-go build -o bin/htmlrender ./cmd/htmlrender
+go build -o bin/h2i ./cmd/h2i
 ```
 
 For another Go module, run `make native` in a writable source checkout of this repository, then set `CGO_LDFLAGS` to that archive's absolute path when building the application. The Go module cache supplies the headers and Go sources; the native build stays in the writable checkout. `make build` removes an existing output when the archive is newer, so Go relinks while retaining compiled package caches. For another application after a Rust-only change, remove its executable and rebuild it. Use `go test -count=1` to relink and rerun native tests; use a built executable during native development because `go run` can reuse a cached executable.

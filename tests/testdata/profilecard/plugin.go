@@ -1,4 +1,4 @@
-// Package profilecard 为集成测试提供通过共享配置渲染并回复资料卡的插件。
+// Package profilecard 为集成测试提供直连渲染服务并回复资料卡的插件。
 package profilecard
 
 import (
@@ -7,7 +7,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
-	render "github.com/AlonaBot/htmlrender/sdk/alonabot"
+	"github.com/AlonaBot/htmlrender/sdk/client"
 	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 	card "github.com/AlonaBot/htmlrender/tests/testdata/card"
 )
@@ -16,8 +16,9 @@ import (
 func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	p.Command("profile").Description("Render a profile card").Menu().Args("name").Optional("name", "林间来信").RawTail().Handle(func(c *sdk.Context, name string) error {
-		// 1. 从配置插件取得快照；客户端及素材归本次调用持有。
-		connection, err := render.Connect(c)
+		// 1. 从业务插件自己的配置创建客户端；客户端及素材归本次调用持有。
+		values := c.Config()
+		connection, err := client.New(client.Config{Endpoint: values.String("endpoint"), Token: values.String("token")})
 		if err != nil {
 			return err
 		}

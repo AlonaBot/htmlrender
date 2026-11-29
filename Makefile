@@ -11,8 +11,8 @@ native:
 
 build: native
 	mkdir -p bin
-	@if test "$(NATIVE_LIB)" -nt bin/htmlrender; then rm -f bin/htmlrender; fi
-	CGO_LDFLAGS="$(NATIVE_LIB) $(CGO_LDFLAGS)" $(GO) build -o bin/htmlrender ./cmd/htmlrender
+	@if test "$(NATIVE_LIB)" -nt bin/h2i; then rm -f bin/h2i; fi
+	CGO_LDFLAGS="$(NATIVE_LIB) $(CGO_LDFLAGS)" $(GO) build -o bin/h2i ./cmd/h2i
 
 test: native
 	CGO_LDFLAGS="$(NATIVE_LIB) $(CGO_LDFLAGS)" $(GO) test -count=1 ./...

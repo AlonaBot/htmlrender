@@ -39,16 +39,15 @@ jobs:
           make check
           go vet ./...
           go test -count=1 ./...
-          go build -o bin/htmlrender ./cmd/htmlrender
-          CGO_ENABLED=0 go build ./sdk/client ./sdk/httpapi ./sdk/backend/chromium ./sdk/alonabot/... ./internal/local
+          go build -o bin/h2i ./cmd/h2i
+          CGO_ENABLED=0 go build ./sdk/client ./sdk/httpapi ./sdk/backend/chromium ./internal/local
       - name: Render through both engines and HTTP, with race detection
         run: go test -race -tags integration -count=1 -v ./tests/integration
-      - name: Exercise the AlonaBot configuration and media flow
+      - name: Exercise the AlonaBot direct client and media flow
         env:
           CGO_ENABLED: '0'
         run: |
           go test -tags integration -count=1 -v ./tests/integration/alonabot
-          go run github.com/AlonaBot/AlonaBot/cmd/alonabot@v0.3.1-0.20261129024534-38d329aba8a9 check ./sdk/alonabot/plugin
           go run github.com/AlonaBot/AlonaBot/cmd/alonabot@v0.3.1-0.20261129024534-38d329aba8a9 check ./tests/testdata/profilecard
       - name: Upload the real render images
         if: always()

@@ -8,12 +8,12 @@ Render HTML and Markdown cards into images from Go. Use an embedded renderer, a 
 | --- | --- |
 | Small server or several bots sharing a renderer | `sdk/client` → a service you operate |
 | Rendering inside a Go application | `htmlrender.New` with the required backends |
-| Shell commands and a persistent local service | `cmd/htmlrender` |
-| AlonaBot plugins sharing connection settings | `sdk/alonabot` |
+| Shell commands and a persistent local service | `cmd/h2i` |
+| AlonaBot plugins calling a rendering service | `sdk/client` with the plugin's endpoint and token |
 
-The main Go package is `htmlrender`, imported from `github.com/AlonaBot/htmlrender/sdk/htmlrender`. The module remains `github.com/AlonaBot/htmlrender`.
+The main Go package is `htmlrender`, imported from `github.com/AlonaBot/htmlrender/sdk/htmlrender`. The module remains `github.com/AlonaBot/htmlrender`; the CLI executable is `h2i`.
 
-Public extension packages live under `sdk`, CLI process management and native bindings under `internal`, and integration tests and their resources under `tests`. All Go packages share the root `go.mod`, including the AlonaBot integration. All public imports use `github.com/AlonaBot/htmlrender/sdk/...`; the repository root contains engineering and deployment files.
+Public extension packages live under `sdk`, CLI process management and native bindings under `internal`, and integration tests and their resources under `tests`. All Go packages share the root `go.mod`, including the AlonaBot integration tests. All public imports use `github.com/AlonaBot/htmlrender/sdk/...`; the repository root contains engineering and deployment files.
 
 For a ready-to-run shared service, use the [Docker and Compose guide](docs/deployment.md). For repository work, read [development](docs/development.md), [contributing](CONTRIBUTING.md) and the [Changelog](CHANGELOG.md).
 
@@ -93,7 +93,7 @@ result, err := c.Render(ctx, htmlrender.Request{
 
 Choose either `Assets` or `BaseURL`. `BaseURL` keeps its existing meaning: relative resources load from that address on the **rendering host**. HTTP(S) resource URLs remain available. A `file://` URL reads the rendering host's files. Resource fetch failures return the URL and cause to the caller. Blitz uses upstream decoding behavior, so invalid image bytes can produce a successful render with the image omitted; Chromium reports image decoding failures.
 
-Templates are rendered by the caller. HTML and Markdown are alternative inputs; Gonja remains excluded.
+Render templates in the caller, then pass the generated HTML to `Request.HTML`. See [custom HTML and templates](docs/templates.md) for `html/template`, bundled assets and local/HTTP calls. HTML and Markdown are alternative inputs.
 
 ## Build and use the CLI
 
@@ -102,23 +102,23 @@ The toolchain uses Go 1.27.3, Rust 1.91 or newer, and a C compiler. Install Chro
 ```fish
 asdf install
 make build
-./bin/htmlrender render tests/testdata/card/card.html \
+./bin/h2i render tests/testdata/card/card.html \
     --assets-dir tests/testdata/card --selector '#card' \
     --engine blitz --transparent -o card.png
-./bin/htmlrender render tests/testdata/card/card.html \
+./bin/h2i render tests/testdata/card/card.html \
     --assets-dir tests/testdata/card --selector '#card' \
     --engine chromium --endpoint https://render.example.com -o remote.png
 ```
 
-Set `HTMLRENDER_TOKEN` for an authenticated endpoint. `--token` can also supply it. `--embedded` runs the engines in the CLI process. Without `--embedded` or `--endpoint`, `render` starts or reuses a persistent local service.
+`render` runs in the CLI process by default and exits after writing the image. Use `--endpoint` to call an HTTP service; supply its credentials through `HTMLRENDER_TOKEN` or `--token`. Start a persistent service explicitly with `start` or `serve`, then pass its address through `--endpoint` when rendering.
 
 ```fish
-./bin/htmlrender start --concurrency 2
-./bin/htmlrender status
-./bin/htmlrender stop
+./bin/h2i start --concurrency 2
+./bin/h2i status
+./bin/h2i stop
 ```
 
-One system user and runtime directory share an instance. Its startup settings stay effective until stopped. The default directory is the system user cache directory's `t2i-go/default`; `service.log` lives there. `start/status/stop` use a private Unix control socket on macOS/Linux. `stop` waits for active tasks.
+Persistent services share an instance for one system user and runtime directory. Startup settings stay effective until stopped. The default directory is the system user cache directory's `t2i-go/default`; `service.log` lives there. `start/status/stop` use a private Unix control socket on macOS/Linux. `stop` waits for active tasks.
 
 Other render flags include `--width`, `--height`, `--dpr`, `--clip x,y,width,height`, `--full-page=false`, `--format jpeg`, `--quality`, `--base-url`, and `--resource-timeout-ms`. Selectors capture the first matching element and are mutually exclusive with `Clip`. Without a selector, full-page output retains at least the viewport height (800×720 by default). DPR scales the output pixels. PNG supports transparency; JPEG composites onto white.
 
@@ -126,14 +126,14 @@ Other render flags include `--width`, `--height`, `--dpr`, `--clip x,y,width,hei
 
 ```fish
 set -x HTMLRENDER_TOKEN 'a-secret-you-manage'
-./bin/htmlrender serve --listen 127.0.0.1:8999 \
+./bin/h2i serve --listen 127.0.0.1:8999 \
     --runtime-dir /var/lib/htmlrender/runtime \
     --data-dir /var/lib/htmlrender/images
 ```
 
 Place an HTTPS reverse proxy in front of the loopback listener, or expose it on a private network. Configure clients with that URL and token. An empty token enables unauthenticated operation for the existing local workflow.
 
-Run the renderer as a dedicated user in an isolated container or VM, with only the required fonts and data mounted and with network access controlled for your deployment. Accepted HTML can run scripts in Chromium and load resources accessible to the rendering account. Give endpoint credentials to trusted callers. The AlonaBot configuration plugin shares credentials with enabled plugins.
+Run the renderer as a dedicated user in an isolated container or VM, with only the required fonts and data mounted and with network access controlled for your deployment. Accepted HTML can run scripts in Chromium and load resources accessible to the rendering account. Give endpoint credentials to trusted callers.
 
 | HTTP route | Behavior |
 | --- | --- |
@@ -164,6 +164,6 @@ make test
 make integration
 ```
 
-`make integration` exercises local/HTTP × Blitz/Chromium with real resources and race detection, then runs real Core, configuration/profile plugins and the test Adapter, including an image exceeding 1 MiB. It requires Chrome. CI runs these checks on Linux amd64 and uploads the rendered PNGs. macOS arm64 is the local development platform.
+`make integration` exercises local/HTTP × Blitz/Chromium with real resources and race detection, then runs real Core, a profile-card plugin using the HTTP client directly and the test Adapter, including an image exceeding 1 MiB. It requires Chrome. CI runs these checks on Linux amd64 and uploads the rendered PNGs. macOS arm64 is the local development platform.
 
 Project code uses [MIT](LICENSE). The native bridge and test font retain their source licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).

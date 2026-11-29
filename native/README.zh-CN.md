@@ -5,7 +5,7 @@ HTTP 客户端和 Chromium 后端使用普通 Go 构建流程。导入 `sdk/back
 ```fish
 make native
 set -x CGO_LDFLAGS "$PWD/native/blitz-c/target/release/libblitz.a"
-go build -o bin/htmlrender ./cmd/htmlrender
+go build -o bin/h2i ./cmd/h2i
 ```
 
 其他 Go module 先在本仓库的可写源码检出中运行 `make native`，构建应用时通过 `CGO_LDFLAGS` 指定静态库绝对路径。Go module 缓存提供头文件与 Go 源码，原生构建产物保留在可写检出中。`make build` 在静态库比已有程序更新时删除程序，让 Go 重新链接并保留包编译缓存。其他应用仅修改 Rust 后，删除其程序再重新构建；原生测试使用 `go test -count=1` 重新链接并运行。原生开发期间使用构建后的程序，`go run` 可能复用缓存的旧程序。

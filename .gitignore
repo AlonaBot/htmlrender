@@ -3,6 +3,5 @@
 /.repo/
 /.env
 /native/blitz-c/target/
-/sdk/alonabot/plugin/bin/
 /tests/testdata/profilecard/bin/
 *_local_test.go

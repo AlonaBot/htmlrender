@@ -7,7 +7,7 @@
 ## 命名与组织
 
 - Go 风格遵循 [Google Go Style Guide](https://google.github.io/styleguide/go/)，使用项目声明的工具链与 `gofmt`。清楚优先于简短。
-- 产品、主库包和命令统一称为 `htmlrender`；公开库入口为 `sdk/htmlrender`。`Renderer`、`Backend`、`Request`、`Result`、`Document` 等术语与公开接口一致。
+- 产品和主库包称为 `htmlrender`，命令称为 `h2i`，入口为 `cmd/h2i`；公开库入口为 `sdk/htmlrender`。`Renderer`、`Backend`、`Request`、`Result`、`Document` 等术语与公开接口一致。
 - `ID`、`URL`、`HTTP` 等首字母缩写保持全大写。字段和较大作用域中的名字表达实际角色，几行内的局部变量可使用 `ctx`、`err`、`ok`、`req` 等惯例短名。
 - 类型、方法、专属校验与常量放在同一语义所有者中；按资源、Markdown、渲染等实际操作拆文件。状态、锁、channel 和生命周期由实现持有。
 - 根目录存放工程入口和部署文件；Go 源码归入 `sdk`、`internal`、`cmd`、`tests` 或 `scripts`。包依赖遵循架构列出的允许边。

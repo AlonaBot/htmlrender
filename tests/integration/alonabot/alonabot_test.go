@@ -16,15 +16,14 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	render "github.com/AlonaBot/htmlrender/sdk/alonabot"
-	"github.com/AlonaBot/htmlrender/sdk/alonabot/plugin"
 	"github.com/AlonaBot/htmlrender/sdk/backend/chromium"
+	"github.com/AlonaBot/htmlrender/sdk/client"
 	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 	"github.com/AlonaBot/htmlrender/sdk/httpapi"
 	"github.com/AlonaBot/htmlrender/tests/testdata/profilecard"
 )
 
-// 真实 Core、两个插件和测试 Adapter 共同验证配置调用、远程渲染与大图媒体上传。
+// 真实 Core、业务插件和测试 Adapter 共同验证客户端直连、远程渲染与大图媒体上传。
 func TestProfileCard(t *testing.T) {
 	r, err := htmlrender.New(htmlrender.Config{DefaultEngine: htmlrender.Chromium, Engines: map[string]htmlrender.EngineConfig{
 		htmlrender.Chromium: {New: chromium.Factory(os.Getenv("CHROME_BIN"))},
@@ -43,7 +42,7 @@ func TestProfileCard(t *testing.T) {
 	}
 	server := httptest.NewServer(api)
 	defer server.Close()
-	provider, profile := plugin.New(), profilecard.New()
+	profile := profilecard.New()
 	// 随机 RGB 图经浏览器真实截图，生成超过媒体内联阈值的有效 PNG。
 	noise := image.NewNRGBA(image.Rect(0, 0, 900, 600))
 	if _, err := rand.Read(noise.Pix); err != nil {
@@ -57,7 +56,8 @@ func TestProfileCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile.Command("large").Handle(func(c *sdk.Context) error {
-		connection, err := render.Connect(c)
+		values := c.Config()
+		connection, err := client.New(client.Config{Endpoint: values.String("endpoint"), Token: values.String("token")})
 		if err != nil {
 			return err
 		}
@@ -80,12 +80,11 @@ func TestProfileCard(t *testing.T) {
 		_, err = c.Send(segment)
 		return err
 	})
-	configuration, err := json.Marshal(map[string]string{"endpoint": server.URL, "token": "core-integration-token"})
+	configuration, err := json.Marshal(map[string]string{"endpoint": server.URL, "token": "core-integration-token", "engine": htmlrender.Chromium})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := plugintest.Start(t, plugintest.Plugin(provider), plugintest.Plugin(profile),
-		plugintest.Config(provider, string(configuration)), plugintest.Config(profile, `{"engine":"chromium"}`))
+	h := plugintest.Start(t, plugintest.Plugin(profile), plugintest.Config(profile, string(configuration)))
 	user := plugintest.User{ID: "alice"}
 	for _, command := range []string{"/profile Flan", "/large"} {
 		result := h.Text(plugintest.Group("cards"), user, command)

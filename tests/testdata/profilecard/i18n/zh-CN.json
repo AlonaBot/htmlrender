@@ -1,5 +1,11 @@
 {
   "config": {
+    "endpoint": {
+      "description": "渲染服务地址"
+    },
+    "token": {
+      "description": "渲染服务访问凭据"
+    },
     "engine": {
       "description": "渲染引擎"
     }

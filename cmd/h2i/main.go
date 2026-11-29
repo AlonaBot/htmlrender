@@ -1,4 +1,4 @@
-// htmlrender 命令装配渲染库、HTTP 服务与本机实例控制。
+// h2i 命令装配渲染库、HTTP 服务与本机实例控制。
 package main
 
 import (
@@ -150,7 +150,6 @@ func render(ctx context.Context, args []string) (returnErr error) {
 	markdownInput := fs.String("markdown", "", "inline Markdown document")
 	inputType := fs.String("input-type", "", "html/markdown, inferred from the file extension by default")
 	endpoint := fs.String("endpoint", "", "existing rendering service endpoint")
-	embedded := fs.Bool("embedded", false, "render inside this process")
 	width := fs.Int("width", 800, "viewport width in CSS pixels")
 	height := fs.Int("height", 720, "viewport height in CSS pixels")
 	dpr := fs.Float64("dpr", 1, "device pixel ratio")
@@ -239,34 +238,18 @@ func render(ctx context.Context, args []string) (returnErr error) {
 		}
 		request.Options.Clip = &htmlrender.Rect{X: values[0], Y: values[1], Width: values[2], Height: values[3]}
 	}
-	if *embedded && *endpoint != "" {
-		return errors.New("choose embedded or endpoint")
-	}
 	var caller interface {
 		Render(context.Context, htmlrender.Request) (htmlrender.Result, error)
 		Close() error
 	}
-	if *embedded {
-		resolved, err := config.Defaults()
-		if err != nil {
-			return err
-		}
-		r, err := renderer(resolved)
+	if *endpoint == "" {
+		r, err := renderer(*config)
 		if err != nil {
 			return err
 		}
 		caller = r
 	} else {
-		var c *client.Client
-		var err error
-		if *endpoint != "" {
-			c, err = client.New(client.Config{Endpoint: local.EndpointRoot(*endpoint), Token: config.Token})
-		} else {
-			config.Binary, err = os.Executable()
-			if err == nil {
-				c, err = local.EnsureLocal(ctx, *config)
-			}
-		}
+		c, err := client.New(client.Config{Endpoint: local.EndpointRoot(*endpoint), Token: config.Token})
 		if err != nil {
 			return err
 		}
@@ -326,5 +309,5 @@ func printJSON(value any) error {
 }
 
 func usage() {
-	fmt.Println("htmlrender render <file|-> [--engine blitz|chromium] [-o image.png]\nhtmlrender start | serve | status | stop [--runtime-dir DIR]\nhtmlrender version\n\nrender reuses the local service by default; --embedded renders in process, --endpoint connects to a service.")
+	fmt.Println("h2i render <file|-> [--engine blitz|chromium] [-o image.png]\nh2i start | serve | status | stop [--runtime-dir DIR]\nh2i version\n\nrender runs in process by default; --endpoint connects to a service.")
 }

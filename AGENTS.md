@@ -8,7 +8,7 @@
 | 新增或修改 Go 注释 | [注释技能](.agents/skills/htmlrender-code-commenting/SKILL.md) | 包文档、导出声明、字段与阶段说明符合实际行为 |
 | 环境、验证、CI 或诊断 | [开发指南](docs/development.zh-CN.md) | 运行匹配改动的检查，记录实际平台、结果和缺口 |
 | Docker、Compose 或服务运行 | [部署指南](docs/deployment.zh-CN.md) | 构建镜像，运行成功与失败请求，清理测试实例 |
-| 用户用法与 AlonaBot 接入 | [文档索引](docs/index.md)、[README](README.zh-CN.md)、[接入指南](docs/alonabot.zh-CN.md) | 公共中英文说明与实际入口一致 |
+| 用户用法、模板与 AlonaBot 接入 | [文档索引](docs/index.md)、[README](README.zh-CN.md)、[模板指南](docs/templates.zh-CN.md)、[接入指南](docs/alonabot.zh-CN.md) | 公共中英文说明与实际入口一致 |
 | 对外行为、命名或发布说明 | [Changelog](CHANGELOG.md)、[贡献指南](CONTRIBUTING.zh-CN.md) | 记录使用影响、迁移方法与真实验证 |
 
 根目录工程文件、检查与授权约定见开发指南；专用技能在本仓提供完整规则，干净检出可直接读取。

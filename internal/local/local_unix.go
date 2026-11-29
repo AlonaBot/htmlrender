@@ -39,7 +39,7 @@ type Config struct {
 	Concurrency   int    `json:"concurrency"`
 	ChromePath    string `json:"chrome_path,omitempty"`
 	DataDir       string `json:"data_dir,omitempty"`
-	Binary        string `json:"-"` // 启动新实例的程序，省略时从 PATH 查找 htmlrender。
+	Binary        string `json:"-"` // 启动新实例的程序，省略时从 PATH 查找 h2i。
 	Token         string `json:"-"` // 仅传给客户端和子进程环境，健康响应省略。
 }
 
@@ -161,9 +161,9 @@ func EnsureLocal(ctx context.Context, config Config) (*client.Client, error) {
 	}
 	binary := config.Binary
 	if binary == "" {
-		binary, err = exec.LookPath("htmlrender")
+		binary, err = exec.LookPath("h2i")
 		if err != nil {
-			return nil, fmt.Errorf("locate htmlrender executable: %w", err)
+			return nil, fmt.Errorf("locate h2i executable: %w", err)
 		}
 	}
 	binary, err = filepath.Abs(binary)
@@ -343,7 +343,7 @@ func Run(ctx context.Context, config Config, build func() (Application, error), 
 		}
 		readySent = true
 	}
-	fmt.Fprintf(os.Stderr, "htmlrender %s ready: %s (pid %d)\n", instanceID, endpoint, os.Getpid())
+	fmt.Fprintf(os.Stderr, "h2i %s ready: %s (pid %d)\n", instanceID, endpoint, os.Getpid())
 	// 4. 任一退出来源汇合后停止接收请求，等待已进入的任务完成。
 	select {
 	case <-ctx.Done():

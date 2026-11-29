@@ -1,42 +1,49 @@
 # Use htmlrender from AlonaBot
 
-Load the configuration plugin alongside your business plugins. It shares the endpoint and token; each business plugin sends its HTML and bundled resources directly to the rendering service.
+Run htmlrender as a separate service and connect from each business plugin with the general HTTP client. Each plugin manages the service endpoint and token in its own configuration.
 
 [简体中文](alonabot.zh-CN.md)
 
-## Configure the connection
+## Configure your business plugin
 
-Start a rendering service using the [service instructions](../README.md#deploy-a-shared-service). From the repository root, use the AlonaBot CLI matching the SDK version in `go.mod`:
+Start a rendering service using the [service instructions](../README.md#deploy-a-shared-service). Declare the connection fields in your business plugin's `plugin_config_schema.json`:
 
-```fish
-alonabot check ./sdk/alonabot/plugin
+```json
+{
+  "endpoint": {"type": "string", "description": "Rendering service URL", "default": "http://127.0.0.1:8999"},
+  "token": {"type": "string", "description": "Rendering service bearer token", "secret": true}
+}
 ```
 
-Load `sdk/alonabot/plugin` in your bot and set its `endpoint` and secret `token` in the configuration page. Business plugins call `Connect` as shown below.
+Set `endpoint` and secret `token` on that plugin's configuration page and read them through `c.Config()`. The endpoint must be reachable from the business plugin's runtime environment; use a reachable service name or address when the plugin and renderer run in separate containers.
 
 ## Call from your own plugin
 
 ```fish
-go get github.com/AlonaBot/htmlrender/sdk/alonabot@main
+go get github.com/AlonaBot/htmlrender/sdk/client@main
 ```
 
 ```go
 import (
     "github.com/AlonaBot/AlonaBot/sdk"
     "github.com/AlonaBot/AlonaBot/sdk/media"
+    "github.com/AlonaBot/htmlrender/sdk/client"
     "github.com/AlonaBot/htmlrender/sdk/htmlrender"
-    render "github.com/AlonaBot/htmlrender/sdk/alonabot"
 )
 
 p.Command("card").Handle(func(c *sdk.Context) error {
-    connection, err := render.Connect(c)
+    values := c.Config()
+    connection, err := client.New(client.Config{
+        Endpoint: values.String("endpoint"),
+        Token: values.String("token"),
+    })
     if err != nil {
         return err
     }
     defer connection.Close()
     result, err := connection.Render(c, htmlrender.Request{
         HTML: `<article id="card">Hello from a plugin</article>`,
-        Engine: htmlrender.Chromium,
+        Engine: htmlrender.Blitz,
         Options: htmlrender.Options{Selector: "#card"},
     })
     if err != nil {
@@ -51,9 +58,9 @@ p.Command("card").Handle(func(c *sdk.Context) error {
 })
 ```
 
-`Connect` calls the typed `htmlrender/connection` Service. It returns a client holding a snapshot of `endpoint` and `token`; connect again after configuration changes. The service is available to enabled plugins, which receive the token and should handle it as a secret. The client owns its connections; callers close it when finished. Each render uses the supplied context, including its deadline and cancellation.
+`client.New` creates an HTTP client holding a snapshot of `endpoint` and `token`. The caller owns and closes it. This example reads the current configuration for each command; every render inherits the supplied context's deadline and cancellation.
 
-The SDK version is maintained in the root `go.mod` together with the rendering dependencies. `sdk/alonabot` and `sdk/client` support builds with `CGO_ENABLED=0`.
+`sdk/client` supports builds with `CGO_ENABLED=0`. The rendering service owns Blitz, Chromium and fonts. This repository uses the AlonaBot SDK for real Core integration tests and the test plugin; its version is maintained with the other dependencies in the root `go.mod`.
 
 ## Verify Core and media delivery
 
@@ -61,4 +68,4 @@ The SDK version is maintained in the root `go.mod` together with the rendering d
 env CGO_ENABLED=0 go test -tags integration -v ./tests/integration/alonabot
 ```
 
-The integration test starts the real Core, the configuration plugin, the fixture plugin in `tests/testdata/profilecard`, a test Adapter and a real Chromium-backed HTTP service. It verifies the normal profile card and a rendered image larger than 1 MiB, including the captured Adapter bytes and uploaded media reference. Chrome must be installed; `CHROME_BIN` selects its executable when needed. The test uses its own temporary Core data directory.
+The integration test starts the real Core, the fixture plugin in `tests/testdata/profilecard`, a test Adapter and a real Chromium-backed HTTP service. The test plugin configures its own connection and calls `sdk/client` directly. It verifies the normal profile card and a rendered image larger than 1 MiB, including the captured Adapter bytes and uploaded media reference. Chrome must be installed; `CHROME_BIN` selects its executable when needed. The test uses its own temporary Core data directory.

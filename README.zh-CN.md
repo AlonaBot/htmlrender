@@ -8,12 +8,12 @@
 | --- | --- |
 | 小服务器或多个 Bot 共享渲染端 | `sdk/client` 连接自行部署的服务 |
 | Go 应用进程内渲染 | `htmlrender.New` 登记所需后端 |
-| 命令行与长期驻留服务 | `cmd/htmlrender` |
-| AlonaBot 插件共享服务配置 | `sdk/alonabot` |
+| 命令行与长期驻留服务 | `cmd/h2i` |
+| AlonaBot 插件调用渲染服务 | `sdk/client`，地址与凭据由业务插件配置 |
 
-主库包名为 `htmlrender`，导入路径为 `github.com/AlonaBot/htmlrender/sdk/htmlrender`；module 路径为 `github.com/AlonaBot/htmlrender`。
+主库包名为 `htmlrender`，导入路径为 `github.com/AlonaBot/htmlrender/sdk/htmlrender`；module 路径为 `github.com/AlonaBot/htmlrender`，命令名为 `h2i`。
 
-公开扩展包统一放在 `sdk`，CLI 进程管理和原生绑定放在 `internal`，集成测试与素材放在 `tests`。所有 Go 包共用根目录的 `go.mod`，包含 AlonaBot 接入。公开导入路径统一为 `github.com/AlonaBot/htmlrender/sdk/...`，根目录保留工程入口与部署文件。
+公开扩展包统一放在 `sdk`，CLI 进程管理和原生绑定放在 `internal`，集成测试与素材放在 `tests`。所有 Go 包共用根目录的 `go.mod`，包含 AlonaBot 集成测试。公开导入路径统一为 `github.com/AlonaBot/htmlrender/sdk/...`，根目录保留工程入口与部署文件。
 
 部署共享服务可直接使用 [Docker 与 Compose](docs/deployment.zh-CN.md)；参与仓库开发见[开发指南](docs/development.zh-CN.md)、[贡献指南](CONTRIBUTING.zh-CN.md)和 [Changelog](CHANGELOG.md)。
 
@@ -93,7 +93,7 @@ result, err := c.Render(ctx, htmlrender.Request{
 
 `Assets` 与 `BaseURL` 选择一种。`BaseURL` 保留原有含义：由**渲染运行端**从该基地址加载相对资源。完整 HTTP(S) 资源地址继续可用，`file://` 读取渲染端文件。资源获取失败时返回具体地址和原因；Blitz 沿用上游解码行为，损坏的图片可能被略过并返回渲染结果，Chromium 会返回图片解码错误。
 
-模板由调用方生成，HTML 与 Markdown 选择一种；沿用排除 Gonja 的决定。
+在调用方执行模板，再把生成的 HTML 传给 `Request.HTML`。标准库 `html/template`、随包资源及本地／HTTP 调用见[自定义 HTML 与模板](docs/templates.zh-CN.md)。HTML 与 Markdown 选择一种。
 
 ## 构建与命令行
 
@@ -102,23 +102,23 @@ result, err := c.Render(ctx, htmlrender.Request{
 ```fish
 asdf install
 make build
-./bin/htmlrender render tests/testdata/card/card.html \
+./bin/h2i render tests/testdata/card/card.html \
     --assets-dir tests/testdata/card --selector '#card' \
     --engine blitz --transparent -o card.png
-./bin/htmlrender render tests/testdata/card/card.html \
+./bin/h2i render tests/testdata/card/card.html \
     --assets-dir tests/testdata/card --selector '#card' \
     --engine chromium --endpoint https://render.example.com -o remote.png
 ```
 
-带鉴权的服务通过 `HTMLRENDER_TOKEN` 或 `--token` 提供凭据。`--embedded` 在当前进程使用引擎；省略 `--embedded` 和 `--endpoint` 时复用长期驻留的本地服务。
+`render` 默认在当前进程内渲染，写出图片后退出。指定 `--endpoint` 时调用 HTTP 服务，凭据通过 `HTMLRENDER_TOKEN` 或 `--token` 提供。需要常驻服务时显式执行 `start` 或 `serve`，渲染时通过 `--endpoint` 指定其地址。
 
 ```fish
-./bin/htmlrender start --concurrency 2
-./bin/htmlrender status
-./bin/htmlrender stop
+./bin/h2i start --concurrency 2
+./bin/h2i status
+./bin/h2i stop
 ```
 
-同一系统用户、同一运行目录共用一个实例，启动设置保持至实例停止。默认目录为用户缓存目录下的 `t2i-go/default`，日志位于其中的 `service.log`。macOS/Linux 的控制命令通过私有 Unix socket 操作实例，`stop` 等待活动任务结束。
+常驻服务按同一系统用户、同一运行目录共用一个实例，启动设置保持至实例停止。默认目录为用户缓存目录下的 `t2i-go/default`，日志位于其中的 `service.log`。macOS/Linux 的控制命令通过私有 Unix socket 操作实例，`stop` 等待活动任务结束。
 
 渲染参数还包括 `--width`、`--height`、`--dpr`、`--clip x,y,width,height`、`--full-page=false`、`--format jpeg`、`--quality`、`--base-url` 与 `--resource-timeout-ms`。Selector 截取第一个匹配元素，与 Clip 互斥；省略时沿用原有整页或 viewport 行为，整页至少保留 viewport 高度，默认 viewport 为 800×720。DPR 决定输出缩放；PNG 支持透明背景，JPEG 合成白底。
 
@@ -126,14 +126,14 @@ make build
 
 ```fish
 set -x HTMLRENDER_TOKEN '自行管理的访问凭据'
-./bin/htmlrender serve --listen 127.0.0.1:8999 \
+./bin/h2i serve --listen 127.0.0.1:8999 \
     --runtime-dir /var/lib/htmlrender/runtime \
     --data-dir /var/lib/htmlrender/images
 ```
 
 在回环监听前配置 HTTPS 反向代理，或通过私网访问，客户端填写相应地址与凭据。空凭据延续现有本地免鉴权流程。
 
-渲染端以专用用户运行在隔离的容器或虚拟机中，只挂载所需字体与数据，并按部署场景控制网络访问。接受的 HTML 可以在 Chromium 中执行脚本，并读取该运行账号可访问的资源。服务凭据交给可信调用方；AlonaBot 配置插件会向已启用插件提供凭据。
+渲染端以专用用户运行在隔离的容器或虚拟机中，只挂载所需字体与数据，并按部署场景控制网络访问。接受的 HTML 可以在 Chromium 中执行脚本，并读取该运行账号可访问的资源。服务凭据交给可信调用方。
 
 | HTTP 路由 | 行为 |
 | --- | --- |
@@ -164,6 +164,6 @@ make test
 make integration
 ```
 
-`make integration` 通过真实素材验证本地／HTTP × Blitz／Chromium，并启用 race 检查；随后使用真实 Core、配置插件、资料卡插件及测试 Adapter 验证图片回复，包含超过 1 MiB 的图片。该命令需要 Chrome。CI 在 Linux amd64 执行并上传渲染图片；本地开发平台为 macOS arm64。
+`make integration` 通过真实素材验证本地／HTTP × Blitz／Chromium，并启用 race 检查；随后使用真实 Core、通过 HTTP 客户端直连的资料卡插件及测试 Adapter 验证图片回复，包含超过 1 MiB 的图片。该命令需要 Chrome。CI 在 Linux amd64 执行并上传渲染图片；本地开发平台为 macOS arm64。
 
 项目代码采用 [MIT](LICENSE)，原生来源与示例字体保留各自许可，详见[第三方说明](THIRD_PARTY_NOTICES.md)。
