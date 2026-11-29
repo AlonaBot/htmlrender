@@ -43,6 +43,8 @@ The default command is `htmlrender serve`, listening on container address `0.0.0
 
 ## Runtime boundaries
 
+Chromium has no usable process sandbox in the default Docker environment. The image's dedicated launcher explicitly passes `--no-sandbox`; the outer container, mounts and network configuration provide this image's runtime isolation. Callers must be trusted.
+
 Chromium can run page scripts. Both backends can load resources available to the rendering account. Use trusted callers, mount only the state, fonts and resources needed by the renderer, and control network access for the deployment. Handle tokens obtained from the configuration plugin as credentials.
 
 Closing an SDK client leaves the shared service running. SIGTERM makes the CLI wait for admitted tasks and close its backends. Compose uses an init process for browser child processes. Use a separate project and synthetic data for verification, then stop the test instance.

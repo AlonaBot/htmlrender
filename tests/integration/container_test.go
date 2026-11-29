@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -46,6 +47,14 @@ func TestContainerRendering(t *testing.T) {
 			}
 			if result.Engine != engine || result.Width != 640 || result.Height != 460 || image.Bounds().Dx() != result.Width || image.Bounds().Dy() != result.Height {
 				t.Fatalf("unexpected render: engine=%s size=%dx%d decoded=%v", result.Engine, result.Width, result.Height, image.Bounds())
+			}
+			if directory := os.Getenv("HTMLRENDER_OUTPUT_DIR"); directory != "" {
+				if err := os.MkdirAll(directory, 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(directory, "container-"+engine+".png"), result.Data, 0644); err != nil {
+					t.Fatal(err)
+				}
 			}
 		})
 	}

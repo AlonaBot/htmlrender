@@ -34,9 +34,10 @@ RUN apt-get update \
     && mkdir -p /var/lib/htmlrender \
     && chown htmlrender:htmlrender /var/lib/htmlrender
 COPY --from=build /out/htmlrender /usr/local/bin/htmlrender
+COPY --chmod=755 scripts/chromium-container.sh /usr/local/bin/htmlrender-chromium
 USER htmlrender
 WORKDIR /var/lib/htmlrender
 EXPOSE 8999
 HEALTHCHECK CMD curl --fail --silent http://127.0.0.1:8999/healthz >/dev/null || exit 1
 ENTRYPOINT ["htmlrender"]
-CMD ["serve", "--listen", "0.0.0.0:8999", "--runtime-dir", "/var/lib/htmlrender/runtime", "--data-dir", "/var/lib/htmlrender/images", "--chrome", "/usr/bin/chromium"]
+CMD ["serve", "--listen", "0.0.0.0:8999", "--runtime-dir", "/var/lib/htmlrender/runtime", "--data-dir", "/var/lib/htmlrender/images", "--chrome", "/usr/local/bin/htmlrender-chromium"]

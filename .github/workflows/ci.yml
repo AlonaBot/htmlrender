@@ -64,6 +64,7 @@ jobs:
     env:
       HTMLRENDER_TOKEN: container-integration-token
       HTMLRENDER_TEST_ENDPOINT: http://127.0.0.1:8999
+      HTMLRENDER_OUTPUT_DIR: ${{ github.workspace }}/tmp/container-rendered
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
@@ -74,6 +75,13 @@ jobs:
         run: docker compose -p htmlrender-ci up --build --wait
       - name: Render and store images through the public API
         run: CGO_ENABLED=0 go test -count=1 -tags container -run TestContainerRendering -v ./tests/integration
+      - name: Upload the container render images
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: container-linux-amd64-renders
+          path: tmp/container-rendered/*.png
+          if-no-files-found: ignore
       - name: Read service diagnostics
         if: failure()
         run: docker compose -p htmlrender-ci logs
