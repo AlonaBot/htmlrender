@@ -16,4 +16,4 @@ go build -o /tmp/htmlrender-embedded ./examples/embedded
 
 Rust 依赖由 `Cargo.lock` 固定，构建使用 `--locked --no-default-features --features tls-ring`。CPU 渲染的物理尺寸上限为 65408×65532，超限返回错误；PNG 编码和手动裁剪由 Go 完成。
 
-`native/blitz-dom` 保留同一固定版本的 DOM 源码及原许可，补丁通过 `take_resource_errors` 交回原始解码错误；独立 manifest 展开上游 workspace 配置，其他依赖沿用原锁定版本。桥接只在没有在途资源、已消费送达消息且当前布局未触发新请求时结束结算。
+Blitz 各包直接从 `native/blitz-c/Cargo.toml` 固定的上游 Git 提交获取。桥接只在没有在途资源、已消费送达消息且当前布局未触发新请求时结束结算。资源获取失败保留具体地址和原因；解码沿用上游 Blitz 行为，损坏的图片可能被略过并返回渲染结果。Chromium 会返回图片解码错误。

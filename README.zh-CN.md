@@ -87,7 +87,7 @@ result, err := c.Render(ctx, t2i.Request{
 
 `Assets` 是相对路径到文件字节的映射，路径使用 `/` 分隔。`AssetsFromFS` 支持 `embed.FS` 和 `fs.Sub`，遇到符号链接或特殊文件会返回错误。CSS 中的 `../fonts/Roboto.ttf` 等引用保留目录含义。每次渲染通过临时回环 HTTP 地址提供素材，结束后释放；JSON 将字节编码为 base64。
 
-`Assets` 与 `BaseURL` 选择一种。`BaseURL` 保留原有含义：由**渲染运行端**从该基地址加载相对资源。完整 HTTP(S) 资源地址继续可用，`file://` 读取渲染端文件。图片、CSS、字体加载失败时返回具体资源错误。
+`Assets` 与 `BaseURL` 选择一种。`BaseURL` 保留原有含义：由**渲染运行端**从该基地址加载相对资源。完整 HTTP(S) 资源地址继续可用，`file://` 读取渲染端文件。资源获取失败时返回具体地址和原因；Blitz 沿用上游解码行为，损坏的图片可能被略过并返回渲染结果，Chromium 会返回图片解码错误。
 
 模板由调用方生成，HTML 与 Markdown 选择一种；沿用排除 Gonja 的决定。
 

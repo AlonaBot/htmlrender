@@ -16,4 +16,4 @@ Use Rust 1.91+, a C compiler, and Go 1.27+. Linux linking requires Fontconfig de
 
 Rust dependencies are fixed by `Cargo.lock`; build with `--locked --no-default-features --features tls-ring`. The CPU renderer's physical image limit is 65408×65532; oversized output returns an error. PNG encoding and manual clips are handled by Go.
 
-`native/blitz-dom` contains the same pinned DOM source and original licenses. Its small patch exposes `take_resource_errors` so the bridge retains original decoding errors. The standalone manifest expands upstream workspace configuration; other dependencies retain their locked versions. The bridge settles only after in-flight work and delivered messages are consumed and layout starts no new requests.
+Blitz crates are fetched directly from the upstream Git revision in `native/blitz-c/Cargo.toml`. The bridge settles only after in-flight work and delivered messages are consumed and layout starts no new requests. Resource fetch failures retain their URLs and causes. Decoding follows upstream Blitz behavior: invalid image bytes can produce a successful render with the image omitted. Chromium reports image decoding failures.

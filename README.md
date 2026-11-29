@@ -87,7 +87,7 @@ result, err := c.Render(ctx, t2i.Request{
 
 `Assets` maps relative slash-separated paths to file bytes. `AssetsFromFS` also accepts `embed.FS` or an `fs.Sub` view. It rejects symlinks and special files. Nested CSS references such as `../fonts/Roboto.ttf` retain their meaning. A request-local loopback server serves the bundle until rendering finishes; JSON transports byte slices as base64.
 
-Choose either `Assets` or `BaseURL`. `BaseURL` keeps its existing meaning: relative resources load from that address on the **rendering host**. HTTP(S) resource URLs remain available. A `file://` URL reads the rendering host's files. Missing images, CSS, or fonts return the resource error to the caller.
+Choose either `Assets` or `BaseURL`. `BaseURL` keeps its existing meaning: relative resources load from that address on the **rendering host**. HTTP(S) resource URLs remain available. A `file://` URL reads the rendering host's files. Resource fetch failures return the URL and cause to the caller. Blitz uses upstream decoding behavior, so invalid image bytes can produce a successful render with the image omitted; Chromium reports image decoding failures.
 
 Templates are rendered by the caller. HTML and Markdown are alternative inputs; Gonja remains excluded.
 

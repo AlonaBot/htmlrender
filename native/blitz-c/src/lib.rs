@@ -712,7 +712,7 @@ fn render(
         },
     );
 
-    // 子资源必须全部完成；超时和加载错误交给调用方，避免成功返回残缺图片。
+    // 等待资源请求完成；超时和获取失败交给调用方。
     let deadline = Instant::now() + options.net_timeout;
     loop {
         let settled = net.as_ref().is_none_or(|n| !n.has_pending());
@@ -735,17 +735,11 @@ fn render(
         std::thread::sleep(Duration::from_millis(1));
     }
 
-    let mut failures = document.as_mut().take_resource_errors();
-    let mut failure_code = BLITZ_ERR_RENDER;
     if let Some(n) = &net {
-        let network_failures = n.failures();
-        if !network_failures.is_empty() {
-            failure_code = BLITZ_ERR_NETWORK;
-            failures.extend(network_failures);
+        let failures = n.failures();
+        if !failures.is_empty() {
+            return Err((BLITZ_ERR_NETWORK, failures.join("\n")));
         }
-    }
-    if !failures.is_empty() {
-        return Err((failure_code, failures.join("\n")));
     }
 
     let selection = if let Some(selector) = &options.selector {
