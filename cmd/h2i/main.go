@@ -24,24 +24,30 @@ import (
 	"github.com/AlonaBot/htmlrender/sdk/httpapi"
 )
 
+const (
+	exitFailure         = 1
+	defaultOutputPath   = "output.png"
+	clipCoordinateCount = 4
+)
+
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if err := run(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(exitFailure)
 	}
 }
 
 func settings(fs *flag.FlagSet) *local.Config {
 	c := &local.Config{}
-	fs.StringVar(&c.RuntimeDir, "runtime-dir", "", "shared instance runtime directory")
-	fs.StringVar(&c.Listen, "listen", "127.0.0.1:8999", "HTTP listen address")
+	fs.StringVar(&c.RuntimeDirectory, "runtime-dir", "", "shared instance runtime directory")
+	fs.StringVar(&c.Listen, "listen", local.DefaultListenAddress, "HTTP listen address")
 	fs.StringVar(&c.DefaultEngine, "default-engine", htmlrender.Blitz, "default rendering engine")
 	fs.IntVar(&c.Concurrency, "concurrency", 1, "parallel tasks per engine")
-	fs.StringVar(&c.ChromePath, "chrome", "", "Chrome/Chromium executable")
-	fs.StringVar(&c.DataDir, "data-dir", "", "stored image directory for JSON responses")
-	fs.StringVar(&c.Token, "token", os.Getenv("HTMLRENDER_TOKEN"), "Bearer token, defaults to HTMLRENDER_TOKEN")
+	fs.StringVar(&c.ChromiumExecutable, "chrome", "", "Chrome/Chromium executable")
+	fs.StringVar(&c.ImageDirectory, "data-dir", "", "stored image directory for JSON responses")
+	fs.StringVar(&c.Token, "token", os.Getenv(local.TokenEnvironment), "Bearer token, defaults to HTMLRENDER_TOKEN")
 	fs.Lookup("token").DefValue = "" // 帮助文本省略环境变量中的凭据。
 	return c
 }
@@ -49,11 +55,11 @@ func settings(fs *flag.FlagSet) *local.Config {
 func renderer(config local.Config) (*htmlrender.Renderer, error) {
 	return htmlrender.New(htmlrender.Config{DefaultEngine: config.DefaultEngine, Engines: map[string]htmlrender.EngineConfig{
 		htmlrender.Blitz:    {New: blitz.New, Concurrency: config.Concurrency},
-		htmlrender.Chromium: {New: chromium.Factory(config.ChromePath), Concurrency: config.Concurrency},
+		htmlrender.Chromium: {New: chromium.Factory(config.ChromiumExecutable), Concurrency: config.Concurrency},
 	}})
 }
 
-func run(ctx context.Context, args []string) error {
+func run(ctx context.Context, args []string) (returnErr error) {
 	if len(args) == 0 {
 		usage()
 		return nil
@@ -62,7 +68,7 @@ func run(ctx context.Context, args []string) error {
 		return render(ctx, args[1:])
 	}
 	if args[0] == "version" {
-		fmt.Println(local.Version)
+		fmt.Println(htmlrender.Version)
 		return nil
 	}
 	if args[0] == "help" || args[0] == "--help" {
@@ -89,7 +95,7 @@ func run(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		defer connection.Close()
+		defer func() { returnErr = errors.Join(returnErr, connection.Close()) }()
 		status, err := local.Status(ctx, *config)
 		if err != nil {
 			return err
@@ -107,7 +113,7 @@ func run(ctx context.Context, args []string) error {
 		var ready *os.File
 		if *readyFD != 0 {
 			ready = os.NewFile(uintptr(*readyFD), "ready")
-			defer ready.Close()
+			defer func() { returnErr = errors.Join(returnErr, ready.Close()) }()
 		}
 		var readyWriter io.Writer
 		if ready != nil {
@@ -125,14 +131,11 @@ func run(ctx context.Context, args []string) error {
 			if err := r.Warmup(""); err != nil {
 				return local.Application{}, errors.Join(err, r.Close())
 			}
-			dir := config.DataDir
+			dir := config.ImageDirectory
 			if dir == "" {
-				dir = filepath.Join(resolved.RuntimeDir, "images")
+				dir = filepath.Join(resolved.RuntimeDirectory, local.DefaultImageDirectoryName)
 			}
-			api, err := httpapi.New(r, httpapi.Config{DataDir: dir, Token: config.Token})
-			if err != nil {
-				return local.Application{}, errors.Join(err, r.Close())
-			}
+			api := httpapi.New(r, httpapi.Config{ImageDirectory: dir, Token: config.Token})
 			return local.Application{Handler: api, Close: r.Close, Status: r.Status}, nil
 		}, readyWriter)
 	default:
@@ -141,34 +144,35 @@ func run(ctx context.Context, args []string) error {
 }
 
 func render(ctx context.Context, args []string) (returnErr error) {
+	// 1. 解析输入、资源与截图参数，所有路径共享同一渲染请求。
 	fs := flag.NewFlagSet("render", flag.ContinueOnError)
 	config := settings(fs)
 	engine := fs.String("engine", "", "rendering engine: blitz/chromium")
-	output := fs.String("output", "output.png", "output path, - for stdout")
-	fs.StringVar(output, "o", "output.png", "output path")
+	output := fs.String("output", defaultOutputPath, "output path, - for stdout")
+	fs.StringVar(output, "o", defaultOutputPath, "output path")
 	htmlInput := fs.String("html", "", "inline HTML document")
 	markdownInput := fs.String("markdown", "", "inline Markdown document")
 	inputType := fs.String("input-type", "", "html/markdown, inferred from the file extension by default")
 	endpoint := fs.String("endpoint", "", "existing rendering service endpoint")
-	width := fs.Int("width", 800, "viewport width in CSS pixels")
-	height := fs.Int("height", 720, "viewport height in CSS pixels")
+	width := fs.Int("width", htmlrender.DefaultViewportWidth, "viewport width in CSS pixels")
+	height := fs.Int("height", htmlrender.DefaultViewportHeight, "viewport height in CSS pixels")
 	dpr := fs.Float64("dpr", 1, "device pixel ratio")
 	fullPage := fs.Bool("full-page", true, "capture the full page")
 	transparent := fs.Bool("transparent", false, "transparent PNG background")
 	format := fs.String("format", "", "png/jpeg, inferred from the output extension by default")
-	quality := fs.Int("quality", 90, "JPEG quality")
+	quality := fs.Int("quality", htmlrender.DefaultJPEGQuality, "JPEG quality")
 	clip := fs.String("clip", "", "clip x,y,width,height in CSS pixels")
 	selector := fs.String("selector", "", "capture the first matching element, exclusive with clip")
 	assetsDir := fs.String("assets-dir", "", "bundled resource directory, exclusive with base-url")
 	baseURL := fs.String("base-url", "", "resource base URL, defaults to the input file directory")
-	resourceTimeout := fs.Int("resource-timeout-ms", 10000, "resource load timeout in milliseconds")
+	resourceTimeout := fs.Int("resource-timeout-ms", htmlrender.DefaultResourceTimeoutMilliseconds, "resource load timeout in milliseconds")
 	if err := parseInterspersed(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 1 {
 		return errors.New("render accepts one input file or stdin (-)")
 	}
-	request := htmlrender.Request{HTML: *htmlInput, Markdown: *markdownInput, Engine: *engine, BaseURL: *baseURL, Options: htmlrender.Options{Width: *width, Height: *height, DPR: *dpr, FullPage: fullPage, Format: *format, Quality: *quality, OmitBackground: *transparent, ResourceTimeoutMS: *resourceTimeout, Selector: *selector}}
+	request := htmlrender.Request{HTML: *htmlInput, Markdown: *markdownInput, Engine: *engine, BaseURL: *baseURL, Options: htmlrender.Options{Width: *width, Height: *height, DeviceScaleFactor: *dpr, FullPage: fullPage, Format: *format, Quality: *quality, OmitBackground: *transparent, ResourceTimeoutMilliseconds: *resourceTimeout, Selector: *selector}}
 	if *assetsDir != "" {
 		var err error
 		request.Assets, err = htmlrender.AssetsFromFS(os.DirFS(*assetsDir))
@@ -179,6 +183,7 @@ func render(ctx context.Context, args []string) (returnErr error) {
 			return errors.New("choose assets-dir or base-url")
 		}
 	}
+	// 2. 读取文档并按输入文件位置解析相对资源。
 	if fs.NArg() == 1 {
 		if request.HTML != "" || request.Markdown != "" {
 			return errors.New("choose a file or inline content")
@@ -194,14 +199,14 @@ func render(ctx context.Context, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
-		kind := *inputType
-		if kind == "" {
-			kind = "html"
+		inputFormat := *inputType
+		if inputFormat == "" {
+			inputFormat = "html"
 			if strings.EqualFold(filepath.Ext(input), ".md") {
-				kind = "markdown"
+				inputFormat = "markdown"
 			}
 		}
-		switch kind {
+		switch inputFormat {
 		case "html":
 			request.HTML = string(data)
 		case "markdown":
@@ -218,17 +223,17 @@ func render(ctx context.Context, args []string) (returnErr error) {
 		}
 	}
 	if request.Options.Format == "" {
-		request.Options.Format = "png"
+		request.Options.Format = htmlrender.PNG
 		if ext := strings.ToLower(filepath.Ext(*output)); ext == ".jpg" || ext == ".jpeg" {
-			request.Options.Format = "jpeg"
+			request.Options.Format = htmlrender.JPEG
 		}
 	}
 	if *clip != "" {
 		parts := strings.Split(*clip, ",")
-		if len(parts) != 4 {
+		if len(parts) != clipCoordinateCount {
 			return errors.New("clip requires x,y,width,height")
 		}
-		values := make([]float64, 4)
+		values := make([]float64, clipCoordinateCount)
 		for i, part := range parts {
 			value, err := strconv.ParseFloat(part, 64)
 			if err != nil {
@@ -238,6 +243,7 @@ func render(ctx context.Context, args []string) (returnErr error) {
 		}
 		request.Options.Clip = &htmlrender.Rect{X: values[0], Y: values[1], Width: values[2], Height: values[3]}
 	}
+	// 3. 选择本地引擎或远程客户端，统一释放本次调用方资源。
 	var caller interface {
 		Render(context.Context, htmlrender.Request) (htmlrender.Result, error)
 		Close() error
@@ -260,10 +266,11 @@ func render(ctx context.Context, args []string) (returnErr error) {
 	if err != nil {
 		return err
 	}
+	// 4. 输出真实图片及本次渲染元数据。
 	if *output == "-" {
-		_, err = os.Stdout.Write(result.Data)
+		_, err = os.Stdout.Write(result.ImageBytes)
 	} else {
-		err = os.WriteFile(*output, result.Data, 0644)
+		err = os.WriteFile(*output, result.ImageBytes, 0644)
 	}
 	if err != nil {
 		return err

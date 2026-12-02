@@ -23,17 +23,18 @@ func (pixels) Render(context.Context, htmlrender.Document) (image.Image, error) 
 	return image.NewRGBA(image.Rect(0, 0, 3, 2)), nil
 }
 
-// 凭据覆盖所有图片入口，非法资源路径通过真实 HTTP 请求在渲染前拒绝。
+// TestBearerAndAssetBoundary 验证图片入口的凭据要求与资源路径校验。
 func TestBearerAndAssetBoundary(t *testing.T) {
 	r, err := htmlrender.New(htmlrender.Config{Engines: map[string]htmlrender.EngineConfig{htmlrender.Blitz: {New: func() (htmlrender.Backend, error) { return pixels{}, nil }}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	api, err := httpapi.New(r, httpapi.Config{DataDir: t.TempDir(), Token: "test-secret"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	api := httpapi.New(r, httpapi.Config{ImageDirectory: t.TempDir(), Token: "test-secret"})
 	server := httptest.NewServer(api)
 	defer server.Close()
 	for _, path := range []string{"/v1/render", "/text2img/generate", "/text2img/data/0123456789abcdef0123456789abcdef.png"} {
@@ -41,7 +42,9 @@ func TestBearerAndAssetBoundary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		response.Body.Close()
+		if err := response.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
 		if response.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("%s: HTTP %d", path, response.StatusCode)
 		}
@@ -51,7 +54,9 @@ func TestBearerAndAssetBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := io.ReadAll(health.Body)
-	health.Body.Close()
+	if err := health.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err != nil || health.StatusCode != 200 || strings.Contains(string(data), "test-secret") {
 		t.Fatalf("health: status=%d body=%s error=%v", health.StatusCode, data, err)
 	}
@@ -59,7 +64,11 @@ func TestBearerAndAssetBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer func() {
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if _, err := c.Render(context.Background(), htmlrender.Request{HTML: "hello"}); err != nil {
 		t.Fatal(err)
 	}
@@ -73,42 +82,51 @@ func TestBearerAndAssetBoundary(t *testing.T) {
 }
 func (pixels) Close() error { return nil }
 
-// 固定 AstrBot 客户端依赖的 JSON 信封和相对 data URL，并验证持久化图片可读取。
+// TestAstrBotImageReference 验证 AstrBot JSON 信封、相对引用与持久化图片读取。
 func TestAstrBotImageReference(t *testing.T) {
 	r, err := htmlrender.New(htmlrender.Config{Engines: map[string]htmlrender.EngineConfig{htmlrender.Blitz: {New: func() (htmlrender.Backend, error) { return pixels{}, nil }}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	api, err := httpapi.New(r, httpapi.Config{DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	api := httpapi.New(r, httpapi.Config{ImageDirectory: t.TempDir()})
 	server := httptest.NewServer(api)
 	defer server.Close()
 	response, err := http.Post(server.URL+"/text2img/generate", "application/json", strings.NewReader(`{"html":"<h1>hello</h1>","json":true}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
+	defer func() {
+		if err := response.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	var body struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-		Data    struct {
+		Code           int    `json:"code"`
+		Message        string `json:"message"`
+		ImageReference struct {
 			ID string `json:"id"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	if response.StatusCode != 200 || body.Code != 0 || body.Message != "success" || !strings.HasPrefix(body.Data.ID, "data/") {
+	if response.StatusCode != 200 || body.Code != 0 || body.Message != "success" || !strings.HasPrefix(body.ImageReference.ID, "data/") {
 		t.Fatalf("unexpected reference: status=%d body=%+v", response.StatusCode, body)
 	}
-	stored, err := http.Get(server.URL + "/text2img/" + body.Data.ID)
+	stored, err := http.Get(server.URL + "/text2img/" + body.ImageReference.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stored.Body.Close()
+	defer func() {
+		if err := stored.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if stored.StatusCode != 200 || stored.Header.Get("Content-Type") != "image/png" {
 		t.Fatalf("stored image: HTTP %d, %s", stored.StatusCode, stored.Header.Get("Content-Type"))
 	}

@@ -26,7 +26,11 @@ func TestContainerRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer connection.Close()
+	defer func() {
+		if err := connection.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	assets, err := htmlrender.AssetsFromFS(card.Files)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +45,7 @@ func TestContainerRendering(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			image, err := png.Decode(bytes.NewReader(result.Data))
+			image, err := png.Decode(bytes.NewReader(result.ImageBytes))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -52,7 +56,7 @@ func TestContainerRendering(t *testing.T) {
 				if err := os.MkdirAll(directory, 0755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(directory, "container-"+engine+".png"), result.Data, 0644); err != nil {
+				if err := os.WriteFile(filepath.Join(directory, "container-"+engine+".png"), result.ImageBytes, 0644); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -75,21 +79,25 @@ func TestContainerRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
+	defer func() {
+		if err := response.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	var reference struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-		Data    struct {
+		Code           int    `json:"code"`
+		Message        string `json:"message"`
+		ImageReference struct {
 			ID string `json:"id"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&reference); err != nil {
 		t.Fatal(err)
 	}
-	if response.StatusCode != http.StatusOK || reference.Code != 0 || !strings.HasPrefix(reference.Data.ID, "data/") {
+	if response.StatusCode != http.StatusOK || reference.Code != 0 || !strings.HasPrefix(reference.ImageReference.ID, "data/") {
 		t.Fatalf("unexpected stored reference: status=%d body=%+v", response.StatusCode, reference)
 	}
-	request, err = http.NewRequest(http.MethodGet, endpoint+"/text2img/"+reference.Data.ID, nil)
+	request, err = http.NewRequest(http.MethodGet, endpoint+"/text2img/"+reference.ImageReference.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +106,11 @@ func TestContainerRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stored.Body.Close()
+	defer func() {
+		if err := stored.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if stored.StatusCode != http.StatusOK {
 		t.Fatalf("stored image status: %d", stored.StatusCode)
 	}

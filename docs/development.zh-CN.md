@@ -6,7 +6,7 @@
 
 ## 准备环境
 
-在仓库根目录运行命令。Go 版本由 `.tool-versions` 和 `go.mod` 声明，本机用 asdf；Rust 桥接使用现有 Cargo 锁文件。需要 C 编译器，Linux 需要 Fontconfig 开发文件，真实 Chromium 测试需要浏览器与中文字体。
+在仓库根目录运行命令。本机用 asdf 按 `.tool-versions` 安装 Go，`go.mod` 声明最低版本；Rust 桥接使用现有 Cargo 锁文件。需要 C 编译器，Linux 需要 Fontconfig 开发文件，真实 Chromium 测试需要浏览器与中文字体。
 
 ```fish
 asdf install
@@ -21,7 +21,7 @@ make build
 | 改动 | 命令与判定 |
 | --- | --- |
 | 文档、注释、命名与包依赖 | 审查内容、链接和调用关系；Go 代码使用 `gofmt` 格式化 |
-| Go 实现或公开 SDK | `make vet`、`make test`；同时构建受影响消费者 |
+| Go 实现或公开 SDK | `make vet`、`make lint`、`make test`；同时构建受影响消费者 |
 | 引擎、资源、HTTP、取消或生命周期 | `make integration`，真实本地／HTTP × 两引擎，相关路径启用 race |
 | 容器与部署 | Compose 构建并启动隔离项目，执行下面的容器检查，再关闭该项目 |
 
@@ -33,6 +33,19 @@ make integration
 ```
 
 检查通过后，只有新改动、失败或未解决问题才重跑；一次性验证放在 `*_local_test.go` 或 `tmp/test/`，避免把临时实验加入永久测试。
+
+## 仓库与静态检查
+
+```fish
+bash scripts/check-repository.sh
+git diff --check
+gofmt -l cmd internal sdk tests
+make lint
+```
+
+`make lint` 先构建原生静态库，再用 golangci-lint v2.15.0 的 standard 规则全量检查普通、integration 与 container 构建标签。CI 使用相同版本与规则；所有存量问题和新增问题一起检查。已有本机工具可直接使用，安装新工具前按依赖约定取得批准。
+
+仓库门禁拒绝提交本机维护资料、运行数据、临时测试与凭据；`*_local_test.go`、`tmp/` 等留在本机。公共技能保留在 `.agents/skills/*/SKILL.md`，示例凭据文件使用 `.env.example`。规则由 `scripts/check-repository.sh` 维护。
 
 ## 容器检查
 
@@ -59,7 +72,7 @@ docker compose -p htmlrender-smoke down --volumes
 - Chromium 启动失败：查看完整启动错误与 `docker compose logs htmlrender`，核对镜像中的浏览器路径和容器配置。
 - `address already in use`：查看该实例的监听设置和占用进程，使用独立运行目录与监听地址进行测试。
 
-CI 的 `Rendering and integration` 工作流运行 `go vet`、测试、构建、真实渲染及容器路径，并上传真实图片。工作流中的检查是自动化入口；远端分支保护由仓库设置决定。
+CI 的 `Rendering and integration` 工作流检查仓库文件范围、Git 空白、全仓 Go 格式与全量 golangci-lint，再运行 `go vet`、测试、构建、真实渲染及容器路径，并上传真实图片。`PR metadata` 检查标题、说明段落和确认清单；它只读取 PR 元数据。工作流配置是自动化入口，实际运行结果以对应 head 的 Actions 为准；远端分支保护由仓库设置决定。
 
 ## Git 交付
 

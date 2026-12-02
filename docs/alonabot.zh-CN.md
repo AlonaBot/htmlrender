@@ -49,7 +49,7 @@ p.Command("card").Handle(func(c *sdk.CommandContext) error {
     if err != nil {
         return err
     }
-    segment, err := media.Image(c, result.Data)
+    segment, err := media.Image(c, result.ImageBytes)
     if err != nil {
         return err
     }

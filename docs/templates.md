@@ -68,7 +68,7 @@ func renderCard(ctx context.Context, endpoint, token string) error {
     if err != nil {
         return err
     }
-    return os.WriteFile("card.png", result.Data, 0644)
+    return os.WriteFile("card.png", result.ImageBytes, 0644)
 }
 ```
 
@@ -106,4 +106,4 @@ defer renderer.Close()
 result, err := renderer.Render(ctx, request)
 ```
 
-Follow the [native linking guide](../native/README.md) for local Blitz builds. The HTTP client supports `CGO_ENABLED=0`. Both calls return image bytes in `result.Data`; handle `err`, then save the file or send the image using the [AlonaBot guide](alonabot.md).
+Follow the [native linking guide](../native/README.md) for local Blitz builds. The HTTP client supports `CGO_ENABLED=0`. Both calls return image bytes in `result.ImageBytes`; handle `err`, then save the file or send the image using the [AlonaBot guide](alonabot.md).

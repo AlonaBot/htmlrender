@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const assetListenAddress = "127.0.0.1:0"
+
 // AssetsFromFS 读取可随请求传递的资源，路径相对于 files 的根目录。
 // 可传入 embed.FS 的子目录；符号链接和特殊文件返回错误。
 func AssetsFromFS(files fs.FS) (map[string][]byte, error) {
@@ -41,7 +43,7 @@ func AssetsFromFS(files fs.FS) (map[string][]byte, error) {
 func validateAssets(assets map[string][]byte) error {
 	for name := range assets {
 		if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:") {
-			return &InputError{fmt.Sprintf("asset path %q must be a relative slash-separated file path", name)}
+			return &InputError{Cause: fmt.Errorf("asset path %q must be a relative slash-separated file path", name)}
 		}
 	}
 	return nil
@@ -49,7 +51,7 @@ func validateAssets(assets map[string][]byte) error {
 
 // serveAssets 为本次渲染保留资源的同源地址；调用方在引擎结束后关闭它。
 func serveAssets(assets map[string][]byte) (string, func() error, error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", assetListenAddress)
 	if err != nil {
 		return "", nil, fmt.Errorf("listen for assets: %w", err)
 	}

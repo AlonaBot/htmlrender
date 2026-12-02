@@ -2,7 +2,7 @@
 
 [简体中文](development.zh-CN.md)
 
-This guide owns setup, verification, diagnosis and Git delivery. Update it when tooling, checks or runtime contracts change. Follow the [coding standards](coding-standards.zh-CN.md) and [architecture map](../ARCHITECTURE.md) when editing code.
+This guide owns setup, verification, diagnosis and Git delivery. Update it when tooling, checks or runtime contracts change. Follow the [coding standards](coding-standards.md) and [architecture map](../ARCHITECTURE.md) when editing code.
 
 ## Set up the toolchain
 
@@ -21,7 +21,7 @@ See the [native build guide](../native/README.md) for linking and upgrades. The 
 | Change | Check |
 | --- | --- |
 | Docs, comments, names or package boundaries | Review content, links and callers; format Go code with `gofmt` |
-| Go behavior or public SDK | `make vet`, `make test`, and the affected consumers |
+| Go behavior or public SDK | `make vet`, `make lint`, `make test`, and the affected consumers |
 | Engines, resources, HTTP, cancellation or lifecycle | `make integration`: local/HTTP × both engines with real rendering and race detection |
 | Containers or deployment | Build and start an isolated Compose project, run the container checks below, then remove that test project |
 
@@ -33,6 +33,19 @@ make integration
 ```
 
 Repeat or expand passing checks only after a new change, failure or unresolved concern. Keep temporary unit tests and experiments in ignored `*_local_test.go` files or `tmp/test/`.
+
+## Check the repository and static analysis
+
+```fish
+bash scripts/check-repository.sh
+git diff --check
+gofmt -l cmd internal sdk tests
+make lint
+```
+
+`make lint` builds the native archive, then runs golangci-lint v2.15.0 with the standard rules over all ordinary, integration and container-tagged Go files. CI uses the same version and rules for existing and new code. Reuse installed tools; obtain approval under the dependency policy before installing a new tool.
+
+The repository gate rejects personal maintenance files, runtime data, temporary tests and credentials. Keep `*_local_test.go`, `tmp/` and similar material local. Public skills live in `.agents/skills/*/SKILL.md`; credential examples use `.env.example`. `scripts/check-repository.sh` owns the path rules.
 
 ## Check the container
 
@@ -59,7 +72,7 @@ Use the README card command for a representative success. A request passes throu
 - Chromium startup errors: inspect the complete startup error and `docker compose logs htmlrender`, browser paths and container settings.
 - `address already in use`: identify the listener and select isolated runtime state and a separate listen address for the test.
 
-The existing `Rendering and integration` workflow runs `go vet`, tests, builds, real rendering and container checks, and uploads render images. Required merge gates depend on repository settings.
+The `Rendering and integration` workflow checks repository file scope, Git whitespace, all Go formatting and full-repository golangci-lint, then runs `go vet`, tests, builds, real rendering and container checks and uploads render images. `PR metadata` checks the title, description sections and confirmations using only PR metadata. Workflow configuration defines the automation; actual results belong to the matching head in Actions. Required merge gates depend on repository settings.
 
 ## Deliver changes
 
