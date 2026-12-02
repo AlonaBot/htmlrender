@@ -30,6 +30,9 @@ import (
 
 // Backend 持有共享浏览器；每次 Render 创建独立页面上下文。
 type Backend struct {
+	mu              sync.Mutex // 保护共享浏览器的替换、状态读取与关闭。
+	executable      string
+	closed          bool
 	ctx             context.Context
 	cancel          context.CancelFunc
 	allocatorCancel context.CancelFunc
@@ -50,18 +53,66 @@ func Factory(executable string) func() (htmlrender.Backend, error) {
 
 // New 启动浏览器；executable 为空时由 chromedp 查找浏览器程序。
 func New(executable string) (htmlrender.Backend, error) {
+	b := &Backend{executable: executable}
+	if err := b.start(); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func (b *Backend) start() error {
 	options := append([]chromedp.ExecAllocatorOption{}, chromedp.DefaultExecAllocatorOptions[:]...)
-	if executable != "" {
-		options = append(options, chromedp.ExecPath(executable))
+	if b.executable != "" {
+		options = append(options, chromedp.ExecPath(b.executable))
 	}
 	allocator, allocatorCancel := chromedp.NewExecAllocator(context.Background(), options...)
 	root, cancel := chromedp.NewContext(allocator)
 	if err := chromedp.Do(root); err != nil {
 		cancel()
 		allocatorCancel()
-		return nil, err
+		return err
 	}
-	return &Backend{ctx: root, cancel: cancel, allocatorCancel: allocatorCancel}, nil
+	b.ctx, b.cancel, b.allocatorCancel = root, cancel, allocatorCancel
+	return nil
+}
+
+func (b *Backend) browserError() error {
+	if err := b.ctx.Err(); err != nil {
+		return fmt.Errorf("browser stopped: %w", err)
+	}
+	select {
+	case <-chromedp.FromContext(b.ctx).Browser.LostConnection:
+		return errors.New("browser connection lost")
+	default:
+		return nil
+	}
+}
+
+// Err 返回共享浏览器当前的退出或连接错误，供运行状态检查使用。
+func (b *Backend) Err() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return htmlrender.ErrClosed
+	}
+	return b.browserError()
+}
+
+func (b *Backend) browserContext() (context.Context, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil, htmlrender.ErrClosed
+	}
+	if b.browserError() != nil {
+		// 只为新请求重建已退出的浏览器；失败中的页面保留原始错误，避免重复执行脚本。
+		b.cancel()
+		b.allocatorCancel()
+		if err := b.start(); err != nil {
+			return nil, err
+		}
+	}
+	return b.ctx, nil
 }
 
 var headTag = regexp.MustCompile(`(?i)<head(?:\s[^>]*)?>`)
@@ -89,7 +140,15 @@ func withBase(markup, base string) string {
 }
 
 // Render 等待页面、字体与图片就绪，返回整页、viewport 或指定元素的截图。
+// 浏览器已退出时为本次新请求重建；执行中的请求失败后保留错误，不重复执行页面。
 func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Image, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	browser, err := b.browserContext()
+	if err != nil {
+		return nil, err
+	}
 	// 1. 建立与 BaseURL 一致的页面来源，保留资源的相对引用含义。
 	documentURL := url.URL{Scheme: "http", Host: "127.0.0.1", Path: "/__htmlrender__/" + rand.Text() + ".html"}
 	fileSource := false
@@ -109,7 +168,7 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 		}
 	}
 	// 2. 独立页面持有本次加载事件，取消只关闭当前请求的上下文。
-	tab, cancel := chromedp.NewContext(b.ctx, chromedp.WithNewBrowserContext())
+	tab, cancel := chromedp.NewContext(browser, chromedp.WithNewBrowserContext())
 	defer cancel()
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
@@ -204,7 +263,7 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 	); err != nil {
 		return nil, err
 	}
-	err := chromedp.Do(loading, chromedp.Navigate(navigationURL))
+	err = chromedp.Do(loading, chromedp.Navigate(navigationURL))
 	if err != nil {
 		return nil, errors.Join(err, resourceError())
 	}
@@ -289,6 +348,9 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 // Close 关闭共享浏览器，并保留第一次关闭的结果。
 func (b *Backend) Close() error {
 	b.closeOnce.Do(func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.closed = true
 		b.closeErr = chromedp.Cancel(b.ctx)
 		b.cancel()
 		b.allocatorCancel()

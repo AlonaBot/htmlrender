@@ -30,6 +30,31 @@ use std::time::{Duration, Instant};
 
 mod net;
 
+// Go 调用线程没有 Cocoa 事件循环；每次渲染显式排空 CoreText 的自动释放对象。
+#[cfg(target_os = "macos")]
+struct AutoreleasePool(*mut std::ffi::c_void);
+
+#[cfg(target_os = "macos")]
+#[link(name = "objc")]
+unsafe extern "C" {
+    fn objc_autoreleasePoolPush() -> *mut std::ffi::c_void;
+    fn objc_autoreleasePoolPop(pool: *mut std::ffi::c_void);
+}
+
+#[cfg(target_os = "macos")]
+impl AutoreleasePool {
+    fn new() -> Self {
+        Self(unsafe { objc_autoreleasePoolPush() })
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for AutoreleasePool {
+    fn drop(&mut self) {
+        unsafe { objc_autoreleasePoolPop(self.0) };
+    }
+}
+
 use anyrender::{PaintScene as _, render_to_buffer};
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use blitz_dom::{DocumentConfig, MediaType, util::Color};
@@ -457,6 +482,8 @@ pub unsafe extern "C" fn blitz_render_html(
     opts: *const BlitzRenderOptions,
     out: *mut BlitzImage,
 ) -> c_int {
+    #[cfg(target_os = "macos")]
+    let _pool = AutoreleasePool::new();
     clear_error();
     guard(|| {
         let ctx = require_ctx(ctx)?;

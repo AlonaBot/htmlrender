@@ -4,7 +4,7 @@ package blitznative
 
 /*
 #cgo CFLAGS: -I${SRCDIR}/../../native/blitz-c/include
-#cgo darwin LDFLAGS: -framework Security -framework CoreFoundation -framework CoreText -framework CoreGraphics -framework Foundation -liconv -lresolv
+#cgo darwin LDFLAGS: -framework Security -framework CoreFoundation -framework CoreText -framework CoreGraphics -framework Foundation -lobjc -liconv -lresolv
 #cgo linux LDFLAGS: -ldl -lpthread -lm -lfontconfig
 #include <stdlib.h>
 #include "blitz.h"

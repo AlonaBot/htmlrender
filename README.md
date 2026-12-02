@@ -13,7 +13,7 @@ Render HTML and Markdown cards into images from Go. Use an embedded renderer, a 
 
 The main Go package is `htmlrender`, imported from `github.com/AlonaBot/htmlrender/sdk/htmlrender`. The module remains `github.com/AlonaBot/htmlrender`; the CLI executable is `h2i`.
 
-Public extension packages live under `sdk`, CLI process management and native bindings under `internal`, and integration tests and their resources under `tests`. All Go packages share the root `go.mod`, including the AlonaBot integration tests. All public imports use `github.com/AlonaBot/htmlrender/sdk/...`; the repository root contains engineering and deployment files.
+Public extension packages live under `sdk`, CLI process management and native bindings under `internal`, and integration tests and their resources under `tests`. All Go packages share the root `go.mod`. All public imports use `github.com/AlonaBot/htmlrender/sdk/...`; the repository root contains engineering and deployment files.
 
 For a ready-to-run shared service, use the [Docker and Compose guide](docs/deployment.md). For repository work, read [development](docs/development.md), [contributing](CONTRIBUTING.md) and the [Changelog](CHANGELOG.md).
 
@@ -157,6 +157,8 @@ Measured on 2026-11-29, macOS arm64, release build, a 640×460 card at DPR 1 ove
 | blitz | 1736.1 | 73.2 | 26.8 | 55.2 |
 | chromium | 587.2 | 266.9 | 183.9 | 873.1 |
 
+After fixing macOS native autorelease accumulation on 2026-11-30, 1100 consecutive Blitz HTTP renders of the same bundled card used 57.9 MiB RSS at request 100 and 60.2 MiB at request 1100, with four concurrent clients and one engine slot. The sample includes bundled fonts, CSS and images.
+
 ## Verify the implementation
 
 ```fish
@@ -164,6 +166,6 @@ make test
 make integration
 ```
 
-`make integration` exercises local/HTTP × Blitz/Chromium with real resources and race detection, then runs real Core, a profile-card plugin using the HTTP client directly and the test Adapter, including an image exceeding 1 MiB. It requires Chrome. CI runs these checks on Linux amd64 and uploads the rendered PNGs. macOS arm64 is the local development platform.
+`make integration` exercises local/HTTP × Blitz/Chromium with real resources and race detection. It requires Chrome. CI runs these checks on Linux amd64 and uploads the rendered PNGs. macOS arm64 is the local development platform. Platform-specific plugin integration tests belong in the consuming plugin's repository.
 
 Project code uses [MIT](LICENSE). The native bridge and test font retain their source licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).

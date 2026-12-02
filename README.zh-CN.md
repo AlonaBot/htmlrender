@@ -13,7 +13,7 @@
 
 主库包名为 `htmlrender`，导入路径为 `github.com/AlonaBot/htmlrender/sdk/htmlrender`；module 路径为 `github.com/AlonaBot/htmlrender`，命令名为 `h2i`。
 
-公开扩展包统一放在 `sdk`，CLI 进程管理和原生绑定放在 `internal`，集成测试与素材放在 `tests`。所有 Go 包共用根目录的 `go.mod`，包含 AlonaBot 集成测试。公开导入路径统一为 `github.com/AlonaBot/htmlrender/sdk/...`，根目录保留工程入口与部署文件。
+公开扩展包统一放在 `sdk`，CLI 进程管理和原生绑定放在 `internal`，集成测试与素材放在 `tests`。所有 Go 包共用根目录的 `go.mod`。公开导入路径统一为 `github.com/AlonaBot/htmlrender/sdk/...`，根目录保留工程入口与部署文件。
 
 部署共享服务可直接使用 [Docker 与 Compose](docs/deployment.zh-CN.md)；参与仓库开发见[开发指南](docs/development.zh-CN.md)、[贡献指南](CONTRIBUTING.zh-CN.md)和 [Changelog](CHANGELOG.md)。
 
@@ -157,6 +157,8 @@ set -x HTMLRENDER_TOKEN '自行管理的访问凭据'
 | blitz | 1736.1 | 73.2 | 26.8 | 55.2 |
 | chromium | 587.2 | 266.9 | 183.9 | 873.1 |
 
+2026-11-30 修复 macOS 原生自动释放对象积累后，同一资料卡经 Blitz HTTP 连续渲染 1100 次，客户端并发 4、引擎并发 1；第 100 次和第 1100 次的服务 RSS 分别为 57.9、60.2 MiB。该样本覆盖随包字体、CSS 和图片。
+
 ## 验证
 
 ```fish
@@ -164,6 +166,6 @@ make test
 make integration
 ```
 
-`make integration` 通过真实素材验证本地／HTTP × Blitz／Chromium，并启用 race 检查；随后使用真实 Core、通过 HTTP 客户端直连的资料卡插件及测试 Adapter 验证图片回复，包含超过 1 MiB 的图片。该命令需要 Chrome。CI 在 Linux amd64 执行并上传渲染图片；本地开发平台为 macOS arm64。
+`make integration` 通过真实素材验证本地／HTTP × Blitz／Chromium，并启用 race 检查。该命令需要 Chrome。CI 在 Linux amd64 执行并上传渲染图片；本地开发平台为 macOS arm64。平台专用的插件集成测试由业务插件仓库维护。
 
 项目代码采用 [MIT](LICENSE)，原生来源与示例字体保留各自许可，详见[第三方说明](THIRD_PARTY_NOTICES.md)。

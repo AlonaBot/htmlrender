@@ -22,4 +22,3 @@ vet: native
 
 integration: native
 	CGO_LDFLAGS="$(NATIVE_LIB) $(CGO_LDFLAGS)" $(GO) test -count=1 -race -tags integration ./tests/integration
-	CGO_ENABLED=0 $(GO) test -count=1 -tags integration ./tests/integration/alonabot

@@ -42,7 +42,14 @@ func New(renderer *htmlrender.Renderer, config Config) (*API, error) {
 	a.mux.HandleFunc("POST /text2img/generate", a.generate)
 	a.mux.HandleFunc("GET /text2img/data/{id}", a.image)
 	a.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"version": "0.1.0", "engines": renderer.Status()})
+		engines := renderer.Status()
+		status := http.StatusOK
+		for _, engine := range engines {
+			if engine.State == "failed" {
+				status = http.StatusServiceUnavailable
+			}
+		}
+		writeJSON(w, status, map[string]any{"version": "0.1.0", "engines": engines})
 	})
 	return a, nil
 }

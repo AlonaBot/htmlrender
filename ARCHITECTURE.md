@@ -14,7 +14,7 @@
 | `internal/blitznative`、`native/blitz-c` | Go/C/Rust ABI、线程本地错误和原生内存归属 | 仅供 Blitz 后端调用；原生内存复制到 Go 后释放 |
 | `internal/local` | 实例锁、Unix 控制 socket、服务启动与关闭 | 供 CLI 装配；管理运行目录与服务进程 |
 | `cmd/h2i` | 参数、信号、输入输出和依赖装配 | `h2i render/start/serve/status/stop/version` |
-| `tests` | 公开入口、真实协作方和测试素材 | 集成测试、测试插件与生成图片 |
+| `tests` | 公开入口、真实渲染和测试素材 | 集成测试、卡片资源与生成图片 |
 | `scripts/check` | 仓库结构、包依赖、导出注释和文档引用检查 | `make check`；只读检查工作区 |
 
 根目录保留工程入口与部署文件，Go 实现全部位于上述目录。类型、校验和生命周期跟随语义所有者；文件按渲染、资源、Markdown 等操作组织。
@@ -28,7 +28,7 @@
 - `sdk/backend/blitz` -> `sdk/htmlrender`、`internal/blitznative`。
 - `internal/local` -> `sdk/htmlrender`、`sdk/client`。
 - `cmd/h2i` -> `sdk/htmlrender`、`sdk/client`、`sdk/httpapi`、两个 `sdk/backend`、`internal/local`。
-- `tests` -> 公开 SDK、测试素材和测试插件。`cmd/h2i` 的同包测试可测试参数处理。
+- `tests` -> 公开 SDK 和测试素材。`cmd/h2i` 的同包测试可测试参数处理。
 - `internal/blitznative`、`scripts/check` 不导入其他本仓 Go 包。
 
 其余本仓依赖边通过 `make check` 拒绝；循环依赖由 Go 编译器拒绝。Blitz 导入原生内部包是公开后端的明确实现依赖，范围仅限该后端。
@@ -40,11 +40,13 @@
 3. 随包资源由本次请求的回环 HTTP 服务提供。后端读取资源、完成布局并返回图像。
 4. Renderer 裁剪和编码，返回完整图片、像素尺寸与实际引擎；结束时关闭资源服务并归还任务槽。
 
-本地与 HTTP 路径共用请求和结果含义。`sdk/htmlrender` 无浏览器和 CGO 导入，后端通过 `Config.Engines` 显式装配。AlonaBot 业务插件自行管理地址和凭据，通过 `sdk/client` 直连服务；本仓的 AlonaBot SDK 依赖用于 `tests` 下的真实 Core 集成测试和测试插件。
+本地与 HTTP 路径共用请求和结果含义。`sdk/htmlrender` 无浏览器和 CGO 导入，后端通过 `Config.Engines` 显式装配。AlonaBot 等业务调用方自行管理地址和凭据，通过 `sdk/client` 直连服务；平台 SDK 与平台集成测试由调用方工程维护。
 
 ## 状态与兼容性
 
 - Renderer 拥有引擎和活动任务；`Close` 停止接收新任务，等待已进入的任务后关闭后端。Chromium 共用浏览器、每次请求创建页面上下文；Blitz 原生调用结束后释放任务槽。
+- Chromium 连接失效后，后续新请求串行重建共享浏览器；正在执行的失败请求保留错误。后端可选的 `Err() error` 使状态快照反映运行故障，健康接口在任一引擎失败时返回 HTTP 503，恢复后返回 200。
+- macOS 的 Rust/C 渲染调用持有逐次 autorelease pool，在文档和绘制对象销毁后排空 CoreText 自动释放对象；Go 绑定在同一 OS 线程内完成调用。
 - `h2i render` 默认在当前进程内创建 Renderer，完成后关闭；`--endpoint` 显式选择 HTTP 服务。`start`、`serve` 管理常驻服务，使用实例锁与私有 Unix socket；HTTP 客户端关闭只释放自己的连接池。`RuntimeDir` 由服务运行端持有。
 - 默认本机运行目录继续使用用户缓存中的 `t2i-go/default`，保留已有实例和图片的位置。主库包名为 `htmlrender`，命令名为 `h2i`。
 - `/v1/render` 是通用渲染入口；`/text2img/generate` 与 `/text2img/data/` 保留 AstrBot 已有协议含义。
