@@ -20,7 +20,7 @@
 ## 调用远程服务
 
 ```fish
-go get github.com/AlonaBot/htmlrender@main
+go get github.com/AlonaBot/htmlrender@latest
 ```
 
 ```go

@@ -20,7 +20,7 @@
 ## 在自己的插件中调用
 
 ```fish
-go get github.com/AlonaBot/htmlrender/client@main
+go get github.com/AlonaBot/htmlrender/client@latest
 ```
 
 ```go

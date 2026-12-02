@@ -20,7 +20,7 @@ For a ready-to-run shared service, use the [Docker and Compose guide](docs/deplo
 ## Call a remote service
 
 ```fish
-go get github.com/AlonaBot/htmlrender@main
+go get github.com/AlonaBot/htmlrender@latest
 ```
 
 ```go
