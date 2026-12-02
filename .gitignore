@@ -4,3 +4,11 @@
 /.env
 /native/blitz-c/target/
 *_local_test.go
+/.worktrees/
+/.claude/
+/.codex/
+/.serena/
+/.playwright-cli/
+/.pi/
+/.gemini/
+/maintenance/

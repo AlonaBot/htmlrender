@@ -1,14 +1,7 @@
-//! Sub-resource fetching for rendered documents: an implementation of
-//! [`blitz_traits::net::NetProvider`].
+//! 按渲染期限与 User-Agent 获取子资源，实现 blitz_traits::net::NetProvider。
 //!
-//! This exists instead of `blitz-net` because that crate enables reqwest's
-//! `native-tls` feature unconditionally — not behind a cargo feature — which
-//! puts OpenSSL in the graph and `-lssl -lcrypto` on every downstream link.
-//! Cargo features are additive, so no amount of `default-features = false` here
-//! can subtract it; the provider has to live in this crate.
-//!
-//! It also means `net_timeout` and `user_agent` apply to sub-resources.
-//! blitz-net ignored both: it hardcoded its own User-Agent and set no timeout.
+//! blitz-net 固定启用 native-tls，会给下游引入 OpenSSL；这里使用现有 reqwest，
+//! 由 Cargo feature 选择 TLS 提供者。资源送达后才减少在途计数，供渲染结算判断。
 
 use std::ffi::c_int;
 use std::future::poll_fn;
@@ -24,8 +17,7 @@ use crate::{BLITZ_ERR_NETWORK, ResolvedOptions};
 
 pub(crate) struct Provider {
     client: reqwest::Client,
-    /// Requests spawned but not yet delivered. The settle loop in `render`
-    /// polls this to decide when assets have stopped arriving.
+    /// 已启动、尚未送达的请求数；render 的结算循环读取此计数。
     pending: Arc<AtomicUsize>,
     started: AtomicUsize,
     failures: Arc<Mutex<Vec<String>>>,
@@ -37,7 +29,7 @@ impl Provider {
             .timeout(options.net_timeout)
             .user_agent(&options.user_agent)
             .build()
-            .map_err(|e| (BLITZ_ERR_NETWORK, format!("http client: {e}")))?;
+            .map_err(|e| (BLITZ_ERR_NETWORK, format!("http client: {e:?}")))?;
 
         Ok(Self {
             client,
@@ -47,7 +39,7 @@ impl Provider {
         })
     }
 
-    /// Whether any spawned fetch has yet to deliver its bytes.
+    /// has_pending 报告是否仍有请求尚未送达资源字节。
     pub(crate) fn has_pending(&self) -> bool {
         self.pending.load(Ordering::SeqCst) > 0
     }
@@ -71,9 +63,7 @@ impl NetProvider for Provider {
 
         tokio::spawn(async move {
             let result = match signal {
-                // blitz-net checked the signal on every poll of the fetch
-                // future; do the same, since an AbortSignal is a bare
-                // AtomicBool with no waker to await on.
+                // AbortSignal 只有 AtomicBool，每次 poll 时检查它以传播取消。
                 Some(signal) => {
                     let mut fut = pin!(fetch_inner(client, request));
                     poll_fn(|cx| {
@@ -92,17 +82,13 @@ impl NetProvider for Provider {
                 Err(error) => failures.lock().unwrap().push(error),
             }
 
-            // Dropped only now, after the bytes are handed over: the settle
-            // loop breaks as soon as the count reaches zero, so decrementing
-            // any earlier would let it stop before this resource is registered.
+            // 字节交给文档后才减少计数，保证 render 看到零时已消费全部资源。
             drop(guard);
         });
     }
 }
 
-/// Keeps the pending count accurate even if a fetch task panics or is dropped
-/// mid-flight; a leaked increment would make the settle loop spin until its
-/// deadline on every render.
+// 资源任务 panic 或提前丢弃时也归还计数，避免后续结算一直等待到期限。
 struct PendingGuard(Arc<AtomicUsize>);
 
 impl PendingGuard {
@@ -151,8 +137,8 @@ async fn fetch_http(client: reqwest::Client, request: Request) -> Result<(String
     }
     req = apply_body(req, request.body, content_type.as_deref());
 
-    // reqwest's errors already name the URL they were for.
-    let response = req.send().await.map_err(|e| e.to_string())?;
+    // reqwest 的 Debug 错误保留 URL 与底层原因，跨 C ABI 时完整传递。
+    let response = req.send().await.map_err(|e| format!("{e:?}"))?;
     let status = response.status();
     let final_url = response.url().to_string();
 
@@ -163,7 +149,7 @@ async fn fetch_http(client: reqwest::Client, request: Request) -> Result<(String
     let bytes = response
         .bytes()
         .await
-        .map_err(|e| format!("body of {final_url}: {e}"))?;
+        .map_err(|e| format!("body of {final_url}: {e:?}"))?;
     Ok((final_url, bytes))
 }
 
@@ -174,10 +160,7 @@ fn apply_body(
 ) -> reqwest::RequestBuilder {
     match body {
         Body::Bytes(bytes) => req.body(bytes),
-        // Encoded here rather than with `RequestBuilder::form`, which would
-        // mean enabling reqwest's `form` feature to pull in serde_urlencoded
-        // for one call site. Multipart is not supported at all: it needs
-        // another reqwest feature and nothing in a headless render submits one.
+        // 当前调用只发送 URL 编码表单；直接复用 url 编码器，沿用现有依赖。
         Body::Form(form) if content_type == Some("application/x-www-form-urlencoded") => {
             let mut encoded = url::form_urlencoded::Serializer::new(String::new());
             for entry in form.iter() {

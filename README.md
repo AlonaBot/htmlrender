@@ -43,7 +43,7 @@ result, err := c.Render(ctx, htmlrender.Request{
     Engine: htmlrender.Chromium,
     Options: htmlrender.Options{Width: 800, Selector: "#card"},
 })
-// result.Data contains the image bytes; result.Width/Height are physical pixels.
+// result.ImageBytes contains the image bytes; result.Width/Height are physical pixels.
 ```
 
 The client builds with `CGO_ENABLED=0`. Chrome and the Blitz native library run on the rendering host. Fonts, CSS and images travel with the request using `Assets` as shown below.
@@ -144,7 +144,7 @@ Run the renderer as a dedicated user in an isolated container or VM, with only t
 
 With a configured token, rendering and stored-image reads require `Authorization: Bearer <token>`. The health endpoint remains public. AstrBot references retain `{"code":0,"message":"success","data":{"id":"data/<id>.png"}}`; images remain until explicitly cleaned. Errors retain their complete message.
 
-When embedding the HTTP handler, `httpapi.Config.DataDir` is optional for image responses. AstrBot `json=true` requires it and creates the directory on first use.
+When embedding the HTTP handler, `httpapi.Config.ImageDirectory` is optional for image responses. AstrBot `json=true` requires it and creates the directory on first use.
 
 Queued requests respond to context cancellation. Chromium cancels the request's browser context. An in-progress Blitz native call completes before its slot is released and cancellation is reported. Closing a client releases its idle connections and leaves the service running.
 

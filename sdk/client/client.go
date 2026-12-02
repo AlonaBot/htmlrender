@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/htmlrender/internal/renderhttp"
 	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 )
 
@@ -35,9 +37,9 @@ type Config struct {
 
 // Client 通过 HTTP 请求图片，可被多个 goroutine 共享。
 type Client struct {
-	endpoint string
-	token    string
-	http     *http.Client
+	endpoint   string
+	token      string
+	httpClient *http.Client
 }
 
 // New 创建持有配置快照和独立连接池的客户端。
@@ -50,16 +52,17 @@ func New(config Config) (*Client, error) {
 		return nil, fmt.Errorf("invalid HTTP endpoint %q", config.Endpoint)
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	return &Client{endpoint: strings.TrimRight(config.Endpoint, "/"), token: config.Token, http: &http.Client{Transport: transport}}, nil
+	return &Client{endpoint: strings.TrimRight(config.Endpoint, "/"), token: config.Token, httpClient: &http.Client{Transport: transport}}, nil
 }
 
 // Render 提交与本地 Renderer 相同的请求，返回图片和实际引擎信息。
-func (c *Client) Render(ctx context.Context, request htmlrender.Request) (htmlrender.Result, error) {
+func (c *Client) Render(ctx context.Context, request htmlrender.Request) (result htmlrender.Result, returnErr error) {
+	// 1. 编码请求并附带调用方配置的服务凭据。
 	body, err := json.Marshal(request)
 	if err != nil {
 		return htmlrender.Result{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+"/v1/render", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+renderhttp.RenderPath, bytes.NewReader(body))
 	if err != nil {
 		return htmlrender.Result{}, err
 	}
@@ -67,11 +70,12 @@ func (c *Client) Render(ctx context.Context, request htmlrender.Request) (htmlre
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
-	response, err := c.http.Do(req)
+	response, err := c.httpClient.Do(req)
 	if err != nil {
 		return htmlrender.Result{}, err
 	}
-	defer response.Body.Close()
+	defer func() { returnErr = errors.Join(returnErr, response.Body.Close()) }()
+	// 2. 完整读取响应后保留错误正文，成功时解析服务实际返回的图片元数据。
 	data, err := io.ReadAll(response.Body)
 	if err != nil {
 		return htmlrender.Result{}, err
@@ -79,20 +83,20 @@ func (c *Client) Render(ctx context.Context, request htmlrender.Request) (htmlre
 	if response.StatusCode != http.StatusOK {
 		return htmlrender.Result{}, &HTTPError{response.StatusCode, string(data)}
 	}
-	width, err := strconv.Atoi(response.Header.Get("X-Image-Width"))
+	width, err := strconv.Atoi(response.Header.Get(renderhttp.ImageWidthHeader))
 	if err != nil {
-		return htmlrender.Result{}, fmt.Errorf("invalid X-Image-Width: %w", err)
+		return htmlrender.Result{}, fmt.Errorf("invalid %s: %w", renderhttp.ImageWidthHeader, err)
 	}
-	height, err := strconv.Atoi(response.Header.Get("X-Image-Height"))
+	height, err := strconv.Atoi(response.Header.Get(renderhttp.ImageHeightHeader))
 	if err != nil {
-		return htmlrender.Result{}, fmt.Errorf("invalid X-Image-Height: %w", err)
+		return htmlrender.Result{}, fmt.Errorf("invalid %s: %w", renderhttp.ImageHeightHeader, err)
 	}
-	elapsed, err := time.ParseDuration(response.Header.Get("X-Render-Duration"))
+	elapsed, err := time.ParseDuration(response.Header.Get(renderhttp.DurationHeader))
 	if err != nil {
-		return htmlrender.Result{}, fmt.Errorf("invalid X-Render-Duration: %w", err)
+		return htmlrender.Result{}, fmt.Errorf("invalid %s: %w", renderhttp.DurationHeader, err)
 	}
-	return htmlrender.Result{Data: data, MediaType: response.Header.Get("Content-Type"), Width: width, Height: height, Engine: response.Header.Get("X-Render-Engine"), Duration: elapsed}, nil
+	return htmlrender.Result{ImageBytes: data, MediaType: response.Header.Get("Content-Type"), Width: width, Height: height, Engine: response.Header.Get(renderhttp.EngineHeader), Duration: elapsed}, nil
 }
 
 // Close 释放此客户端的空闲连接；共享服务保持运行。
-func (c *Client) Close() error { c.http.CloseIdleConnections(); return nil }
+func (c *Client) Close() error { c.httpClient.CloseIdleConnections(); return nil }

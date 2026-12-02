@@ -1,25 +1,10 @@
-//! C ABI for headless Blitz rendering.
+//! 提供 HTML 渲染、RGBA 缓冲区与线程本地错误的 Blitz C ABI。
 //!
-//! The Go backend owns Markdown conversion and image encoding. This bridge
-//! owns the Blitz context, HTML rendering, RGBA buffers, and native errors.
-//!
-//! Design constraints that come from being a static library rather than a binary:
-//!
-//! * Nothing panics across the FFI boundary. Every entry point wraps its body in
-//!   `catch_unwind` and converts a panic into `BLITZ_ERR_PANIC`.
-//! * No global state is installed on load (no logger, no panic hook, no
-//!   `#[tokio::main]`). The tokio runtime lives inside an explicit context handle
-//!   whose lifetime the caller controls.
-//! * The asset-settling loop is bounded by a timeout instead of spinning
-//!   forever. The example's `loop { resolve; if net.is_empty() { break } }` is a
-//!   busy-wait that never terminates if a fetch hangs.
-//! * All allocations returned to C are freed by matching `blitz_*_free` calls,
-//!   never by the host allocator.
+//! Go 负责 Markdown 转换和图片编码；[BlitzContext] 持有 tokio runtime 与渲染锁。
+//! FFI 渲染入口将 panic 转成 BLITZ_ERR_PANIC，资源结算受调用方期限约束。
+//! 返回 C 的分配由对应 blitz_*_free 释放，宿主显式管理 Context 生命周期。
 
-// Every entry point here is `unsafe extern "C"` and takes raw pointers, so
-// clippy's safety-doc lint fires on all of them. The contracts are stated in
-// blitz.h, which is what a caller actually reads; duplicating them as rustdoc
-// "# Safety" sections would drift.
+// C ABI 的指针与生命周期前提统一维护在 blitz.h，Rust 入口引用同一契约。
 #![allow(clippy::missing_safety_doc)]
 
 use std::ffi::{CStr, CString, c_char, c_int};
@@ -67,42 +52,41 @@ use peniko::kurbo::Rect;
 const DEFAULT_USER_AGENT: &str =
     "Mozilla/5.0 (X11; Linux x86_64; rv:60.0) Gecko/20100101 Firefox/81.0";
 
-// ---------------------------------------------------------------------------
-// Status codes
-// ---------------------------------------------------------------------------
+const DEFAULT_VIEWPORT_WIDTH: u32 = 1200;
+const DEFAULT_VIEWPORT_HEIGHT: u32 = 800;
+const DEFAULT_MAX_HEIGHT: u32 = 4000;
+const DEFAULT_NETWORK_TIMEOUT_MILLISECONDS: u32 = 10_000;
+const DEFAULT_BACKGROUND_RGBA: u32 = 0xFFFF_FFFF;
+const RGBA_CHANNELS: u32 = 4;
+const ASSET_POLL_INTERVAL: Duration = Duration::from_millis(1);
 
+// C ABI 状态码。
+
+/// BLITZ_OK 标识调用成功。
 pub const BLITZ_OK: c_int = 0;
+/// BLITZ_ERR_INVALID_ARG 标识输入参数无效。
 pub const BLITZ_ERR_INVALID_ARG: c_int = -1;
+/// BLITZ_ERR_INVALID_UTF8 标识字符串包含无效 UTF-8。
 pub const BLITZ_ERR_INVALID_UTF8: c_int = -2;
+/// BLITZ_ERR_NETWORK 标识资源获取失败。
 pub const BLITZ_ERR_NETWORK: c_int = -4;
+/// BLITZ_ERR_RENDER 标识像素输出失败。
 pub const BLITZ_ERR_RENDER: c_int = -6;
+/// BLITZ_ERR_PANIC 标识 FFI 内部拦截的 panic。
 pub const BLITZ_ERR_PANIC: c_int = -7;
 
-// ---------------------------------------------------------------------------
-// Size limit
-// ---------------------------------------------------------------------------
+// CPU 渲染器的物理像素上限。
 
-/// The most pixels that a render can have across.
+/// MAX_RENDER_WIDTH 限定单次渲染的最大物理宽度。
 pub const MAX_RENDER_WIDTH: u32 = 65408;
 
-/// The most pixels that a render can have down.
+/// MAX_RENDER_HEIGHT 限定单次渲染的最大物理高度。
 pub const MAX_RENDER_HEIGHT: u32 = 65532;
 
-/// Fails if `css` CSS pixels at `scale` is more than `limit` device pixels.
-/// `axis` is "wide" or "tall", and `hint` says what to lower.
-///
-/// The CPU renderer takes its width and height as `u16`. `anyrender_vello_cpu`
-/// casts them with `as u16` and does not check them. Past 65535 the size wraps
-/// around modulo 65536, and the renderer draws a short image. The caller then saw
-/// "renderer produced N bytes, expected M", with no word about the limit.
-///
-/// The real limits are a little lower than 65535, because vello rounds the size
-/// up to whole tiles before it counts, and a size that rounds past 65535 panics
-/// ("called `Option::unwrap()` on a `None` value", in vello_common). The height
-/// renders up to 65532 rows, which is a multiple of the 4 row tile, and fails at
-/// 65533. The width was measured: 65408 columns render and 65409 do not, which
-/// fits a round up to a multiple of 128. These are the CPU renderer's limits and
-/// not a GPU texture limit.
+// 检查缩放取整后的物理尺寸，并保留请求尺寸与可调整项。
+// CPU 渲染器按 u16 计数：超过 65535 会回绕；瓦片向上对齐又收紧了上限。
+// 高度瓦片为 4 行，65532 可渲染、65533 失败；宽度实测 65408 成功、65409 失败，
+// 对应 128 列对齐。必须在绘制前拒绝超限，避免静默生成短图或触发上游 panic。
 fn check_render_size(
     axis: &str,
     css: f64,
@@ -123,30 +107,27 @@ fn check_render_size(
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Thread-local error channel
-// ---------------------------------------------------------------------------
+// 错误字符串与调用线程绑定，下一次调用替换其内容。
 
 thread_local! {
     static LAST_ERROR: std::cell::RefCell<Option<CString>> =
         const { std::cell::RefCell::new(None) };
 }
 
-fn set_error(msg: impl Into<Vec<u8>>) {
-    let cleaned: Vec<u8> = msg.into().into_iter().filter(|b| *b != 0).collect();
-    let c = CString::new(cleaned).unwrap_or_else(|_| CString::new("unknown error").unwrap());
-    LAST_ERROR.with(|slot| *slot.borrow_mut() = Some(c));
+fn set_error(message: impl AsRef<str>) {
+    // C 字符串以 NUL 结尾；转义内部 NUL 以保留完整错误内容。
+    let escaped = message.as_ref().replace('\0', "\\0");
+    let message = CString::new(escaped).expect("NUL bytes were escaped");
+    LAST_ERROR.with(|slot| *slot.borrow_mut() = Some(message));
 }
 
 fn clear_error() {
     LAST_ERROR.with(|slot| *slot.borrow_mut() = None);
 }
 
-/// Message for the most recent failure **on the calling thread**.
+/// blitz_last_error_message 返回调用线程最近一次失败的错误指针。
 ///
-/// Returns NULL when there is no pending error. The pointer is owned by the
-/// library and is invalidated by the next `blitz_*` call on this thread, so copy
-/// the string if you need to keep it.
+/// 无错误时返回 NULL；内存由库持有，下一次 blitz_* 调用后失效，宿主按需复制。
 #[unsafe(no_mangle)]
 pub extern "C" fn blitz_last_error_message() -> *const c_char {
     LAST_ERROR.with(|slot| match slot.borrow().as_ref() {
@@ -155,65 +136,60 @@ pub extern "C" fn blitz_last_error_message() -> *const c_char {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Options
-// ---------------------------------------------------------------------------
+// C ABI 渲染选项。
 
+/// BLITZ_COLOR_SCHEME_LIGHT 选择浅色方案。
 pub const BLITZ_COLOR_SCHEME_LIGHT: u32 = 0;
+/// BLITZ_COLOR_SCHEME_DARK 选择深色方案。
 pub const BLITZ_COLOR_SCHEME_DARK: u32 = 1;
 
-/// `@media screen` rules apply. The default, and what a screenshot wants.
+/// BLITZ_MEDIA_TYPE_SCREEN 应用截图默认的 @media screen 样式。
 pub const BLITZ_MEDIA_TYPE_SCREEN: u8 = 0;
-/// `@media print` rules apply. Styling only — this does not paginate.
+/// BLITZ_MEDIA_TYPE_PRINT 应用 @media print 样式；布局仍为单页。
 pub const BLITZ_MEDIA_TYPE_PRINT: u8 = 1;
 
+/// BlitzRenderOptions 按 blitz.h 布局传递原生渲染选项。
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct BlitzRenderOptions {
-    /// Viewport width in CSS pixels. 0 -> 1200.
+    /// CSS 像素宽度；0 使用 DEFAULT_VIEWPORT_WIDTH。
     pub width: u32,
-    /// Minimum viewport height in CSS pixels. 0 -> 800.
+    /// CSS 像素最小高度；0 使用 DEFAULT_VIEWPORT_HEIGHT。
     pub height: u32,
-    /// Device pixel ratio. <= 0.0 -> 1.0.
+    /// 物理像素缩放；小于等于零使用 1.0。
     pub scale: f32,
-    /// Hard cap on the rendered height in CSS pixels, before scale. 0 -> 4000.
+    /// 缩放前的 CSS 像素高度上限；0 使用 DEFAULT_MAX_HEIGHT。
     pub max_height: u32,
-    /// `BLITZ_COLOR_SCHEME_*`.
+    /// 取 BLITZ_COLOR_SCHEME_*，其他值按浅色处理。
     pub color_scheme: u32,
-    /// Backdrop painted under the document, as 0xRRGGBBAA. An alpha of 0 leaves
-    /// the buffer transparent, which is what you want when compositing.
+    /// 文档底色，格式为 0xRRGGBBAA；alpha 为零时保留透明缓冲区。
     pub background_rgba: u32,
-    /// How long to keep resolving while sub-resources are still in flight.
-    /// 0 -> 10000.
+    /// 子资源结算期限，单位为毫秒；0 使用 DEFAULT_NETWORK_TIMEOUT_MILLISECONDS。
     pub net_timeout_ms: u32,
-    /// NUL-terminated override, or NULL for the default Firefox-ish string.
+    /// NUL 结尾的 User-Agent；NULL 使用 DEFAULT_USER_AGENT。
     pub user_agent: *const c_char,
-    /// 0 disables all sub-resource fetching (images, stylesheets, fonts).
+    /// 零关闭图片、样式和字体等子资源获取。
     pub enable_net: u8,
-    /// Grow the render height to fit the document instead of clipping to
-    /// `height`. This is the screenshot example's behaviour.
+    /// 非零时随文档扩展高度，零时固定为 height。
     pub fit_content_height: u8,
-    /// `BLITZ_MEDIA_TYPE_*`. Selects which `@media` rules apply. `print` is
-    /// what you want when producing a document rather than a screenshot: it
-    /// drops nav and ad chrome and switches print stylesheets on. It does NOT
-    /// paginate — Blitz has no fragmentation, so `@page` and `page-break-*`
-    /// are parsed and ignored.
+    /// 取 BLITZ_MEDIA_TYPE_*；print 应用打印样式，@page 与 page-break-* 仍被略过。
     pub media_type: u8,
+    /// 保留 ABI 对齐位置，宿主置零。
     pub _reserved: [u8; 1],
-    /// NULL renders the page; otherwise capture the first matching element.
+    /// NULL 截取页面；其他值截取首个匹配元素。
     pub selector: *const c_char,
 }
 
 impl Default for BlitzRenderOptions {
     fn default() -> Self {
         Self {
-            width: 1200,
-            height: 800,
+            width: DEFAULT_VIEWPORT_WIDTH,
+            height: DEFAULT_VIEWPORT_HEIGHT,
             scale: 1.0,
-            max_height: 4000,
+            max_height: DEFAULT_MAX_HEIGHT,
             color_scheme: BLITZ_COLOR_SCHEME_LIGHT,
-            background_rgba: 0xFFFF_FFFF,
-            net_timeout_ms: 10_000,
+            background_rgba: DEFAULT_BACKGROUND_RGBA,
+            net_timeout_ms: DEFAULT_NETWORK_TIMEOUT_MILLISECONDS,
             user_agent: ptr::null(),
             enable_net: 1,
             fit_content_height: 1,
@@ -224,8 +200,7 @@ impl Default for BlitzRenderOptions {
     }
 }
 
-/// Zero-initialised structs are legal but ambiguous; prefer this so new fields
-/// pick up sensible values without changing call sites.
+/// blitz_render_options_default 返回带有明确默认值的 C ABI 选项。
 #[unsafe(no_mangle)]
 pub extern "C" fn blitz_render_options_default() -> BlitzRenderOptions {
     BlitzRenderOptions::default()
@@ -248,8 +223,8 @@ struct ResolvedOptions {
 
 impl ResolvedOptions {
     /// # Safety
-    /// `opts` must be NULL or point to a valid `BlitzRenderOptions`, whose
-    /// `user_agent` is NULL or a valid NUL-terminated string.
+    /// opts 为 NULL 或指向有效 BlitzRenderOptions；user_agent、selector 为 NULL
+    /// 或在本次调用期间有效的 NUL 结尾字符串。
     unsafe fn from_raw(opts: *const BlitzRenderOptions) -> Result<Self, (c_int, String)> {
         let raw = if opts.is_null() {
             BlitzRenderOptions::default()
@@ -282,15 +257,23 @@ impl ResolvedOptions {
         });
 
         let resolved = Self {
-            css_width: if raw.width == 0 { 1200 } else { raw.width },
-            css_height: if raw.height == 0 { 800 } else { raw.height },
+            css_width: if raw.width == 0 {
+                DEFAULT_VIEWPORT_WIDTH
+            } else {
+                raw.width
+            },
+            css_height: if raw.height == 0 {
+                DEFAULT_VIEWPORT_HEIGHT
+            } else {
+                raw.height
+            },
             scale: if raw.scale <= 0.0 {
                 1.0
             } else {
                 raw.scale as f64
             },
             max_height: if raw.max_height == 0 {
-                4000
+                DEFAULT_MAX_HEIGHT
             } else {
                 raw.max_height
             },
@@ -300,7 +283,7 @@ impl ResolvedOptions {
             },
             background,
             net_timeout: Duration::from_millis(if raw.net_timeout_ms == 0 {
-                10_000
+                u64::from(DEFAULT_NETWORK_TIMEOUT_MILLISECONDS)
             } else {
                 raw.net_timeout_ms as u64
             }),
@@ -318,8 +301,7 @@ impl ResolvedOptions {
             },
         };
 
-        // The width is known now, and so is the height when it does not follow
-        // the content. Fail before a page is fetched and laid out for nothing.
+        // 固定区域的尺寸在取资源前已知，提前拒绝超限请求。
         check_render_size(
             "wide",
             resolved.css_width as f64,
@@ -340,12 +322,11 @@ impl ResolvedOptions {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Owned buffers
-// ---------------------------------------------------------------------------
+// 返回宿主的原生图像由库释放。
 
-/// A decoded RGBA8 image. `cap` is bookkeeping for the Rust allocator: read it,
-/// don't write it.
+/// BlitzImage 持有 RGBA8 行优先像素及 Rust 分配信息。
+///
+/// 宿主只读像素，通过 blitz_image_free 释放；len 与 cap 保留原始分配值。
 #[repr(C)]
 pub struct BlitzImage {
     pub data: *mut u8,
@@ -353,12 +334,12 @@ pub struct BlitzImage {
     pub cap: usize,
     pub width: u32,
     pub height: u32,
-    /// Bytes per row. Always `width * 4` today, but read it rather than assuming.
+    /// 每行字节数，当前为 width * RGBA_CHANNELS；宿主读取此字段定位下一行。
     pub stride: u32,
 }
 
 impl BlitzImage {
-    /// A zeroed image, for initialising an out-parameter before a render call.
+    /// empty 创建可写入渲染结果的空图像。
     pub fn empty() -> Self {
         Self {
             data: ptr::null_mut(),
@@ -377,7 +358,7 @@ impl Default for BlitzImage {
     }
 }
 
-/// Release an image returned by `blitz_render_*`. Idempotent; NULL-safe.
+/// blitz_image_free 释放返回的原生图像；NULL 和已释放图像保持空状态。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn blitz_image_free(image: *mut BlitzImage) {
     if image.is_null() {
@@ -390,32 +371,24 @@ pub unsafe extern "C" fn blitz_image_free(image: *mut BlitzImage) {
     *img = BlitzImage::empty();
 }
 
-// ---------------------------------------------------------------------------
-// Context
-// ---------------------------------------------------------------------------
+// Context 持有子资源 runtime，渲染调用在同一 Context 内串行执行。
 
-/// Owns the tokio runtime that backs sub-resource fetching.
+/// BlitzContext 持有子资源获取的 tokio runtime 与串行渲染锁。
 ///
-/// Creating one of these is expensive (it spawns worker threads), so hold onto
-/// it for the process lifetime rather than making one per render. It is safe to
-/// call render functions on it from multiple threads; an internal mutex
-/// serialises them, because Stylo keeps process-global style state and the
-/// documents themselves are not `Sync`.
+/// Context 创建会启动线程，宿主在生命周期内复用它。锁使同一 Context 的多线程调用
+/// 依次执行；Stylo 使用进程样式状态，文档自身也未实现 Sync。
 pub struct BlitzContext {
     runtime: tokio::runtime::Runtime,
     render_lock: Mutex<()>,
 }
 
-/// With `rustls-no-provider`, rustls has no default crypto provider and every
-/// handshake fails until one is installed. Do it once per process, on the first
-/// context creation, rather than in a constructor the caller might never reach.
+// rustls-no-provider 需要进程级密码提供者，在首次创建 Context 时安装。
 #[cfg(feature = "tls-ring")]
 fn install_crypto_provider() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        // Already-installed is not an error: a host process linking this
-        // library may have installed its own provider first, and theirs wins.
+        // 宿主可能已安装自己的提供者，保留它；install_default 的 Err 表示已有提供者。
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
 }
@@ -423,8 +396,8 @@ fn install_crypto_provider() {
 #[cfg(not(feature = "tls-ring"))]
 fn install_crypto_provider() {}
 
-/// Create a rendering context. `worker_threads` of 0 lets tokio pick.
-/// Returns NULL on failure; call `blitz_last_error_message`.
+/// blitz_context_new 创建渲染 Context；worker_threads 为零时由 tokio 选择线程数。
+/// 失败返回 NULL，原因通过 blitz_last_error_message 读取。
 #[unsafe(no_mangle)]
 pub extern "C" fn blitz_context_new(worker_threads: u32) -> *mut BlitzContext {
     clear_error();
@@ -455,7 +428,7 @@ pub extern "C" fn blitz_context_new(worker_threads: u32) -> *mut BlitzContext {
     }
 }
 
-/// Shut down a context and join its worker threads. NULL-safe.
+/// blitz_context_free 关闭 Context 并等待工作线程退出；NULL 保持空状态。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn blitz_context_free(ctx: *mut BlitzContext) {
     if ctx.is_null() {
@@ -466,14 +439,11 @@ pub unsafe extern "C" fn blitz_context_free(ctx: *mut BlitzContext) {
     }));
 }
 
-// ---------------------------------------------------------------------------
-// Rendering
-// ---------------------------------------------------------------------------
+// HTML 渲染与 RGBA 输出。
 
-/// Render markup that the caller already has in hand.
+/// blitz_render_html 渲染调用方提供的 HTML，成功时写入 out，失败时保留原 out。
 ///
-/// `base_url` may be NULL, in which case relative URLs in the document won't
-/// resolve. Writes into `out` on success; `out` is untouched on failure.
+/// base_url 可为 NULL，此时相对资源没有解析基址。指针与生命周期前提见 blitz.h。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn blitz_render_html(
     ctx: *mut BlitzContext,
@@ -509,8 +479,7 @@ fn render(
     base_url: Option<String>,
     options: &ResolvedOptions,
 ) -> Result<BlitzImage, (c_int, String)> {
-    // Document creation and resolution are synchronous, but the net provider
-    // spawns tasks, so they need to run inside the runtime's context.
+    // 1. 文档结算同步执行，资源任务在 Context 的 runtime 中启动。
     let _enter = ctx.runtime.enter();
 
     let net = if options.enable_net {
@@ -537,7 +506,7 @@ fn render(
         },
     );
 
-    // 等待资源请求完成；超时和获取失败交给调用方。
+    // 2. 等待资源结算，将期限与获取失败完整交给调用方。
     let deadline = Instant::now() + options.net_timeout;
     loop {
         let settled = net.as_ref().is_none_or(|n| !n.has_pending());
@@ -557,7 +526,7 @@ fn render(
                 "sub-resource loading timed out".to_owned(),
             ));
         }
-        std::thread::sleep(Duration::from_millis(1));
+        std::thread::sleep(ASSET_POLL_INTERVAL);
     }
 
     if let Some(n) = &net {
@@ -619,8 +588,7 @@ fn render(
         ));
     }
 
-    // The height follows the content, so only now is it known. Without this,
-    // the renderer wraps the height around 65536 and draws a short image.
+    // 高度随内容确定，在绘制前校验，避免 u16 回绕后输出短图。
     check_render_size(
         "tall",
         css_height,
@@ -639,6 +607,7 @@ fn render(
     let render_width = ((css_width * options.scale).round() as u32).max(1);
     let render_height = ((css_height * options.scale).round() as u32).max(1);
 
+    // 3. 按布局后的真实尺寸绘制，输出完整 RGBA 缓冲区。
     let background = options.background;
     let buffer = render_to_buffer::<VelloCpuImageRenderer, _>(
         |scene| {
@@ -665,7 +634,7 @@ fn render(
         render_height,
     );
 
-    let expected = render_width as usize * render_height as usize * 4;
+    let expected = render_width as usize * render_height as usize * RGBA_CHANNELS as usize;
     if buffer.len() < expected {
         return Err((
             BLITZ_ERR_RENDER,
@@ -676,7 +645,7 @@ fn render(
         ));
     }
 
-    // 元素边界按物理像素取整，与 Go 手动裁剪的坐标规则保持一致。
+    // 4. 元素边界按物理像素取整，与 Go 手动裁剪的坐标规则保持一致。
     let (buffer, width, height) = if let Some(rect) = selection {
         let x = (rect.x * options.scale).round() as u32;
         let y = (rect.y * options.scale).round() as u32;
@@ -690,10 +659,13 @@ fn render(
         }
         let width = right - x;
         let height = bottom - y;
-        let mut cropped = Vec::with_capacity(width as usize * height as usize * 4);
+        let mut cropped =
+            Vec::with_capacity(width as usize * height as usize * RGBA_CHANNELS as usize);
         for row in y..bottom {
-            let start = (row as usize * render_width as usize + x as usize) * 4;
-            cropped.extend_from_slice(&buffer[start..start + width as usize * 4]);
+            let start =
+                (row as usize * render_width as usize + x as usize) * RGBA_CHANNELS as usize;
+            cropped
+                .extend_from_slice(&buffer[start..start + width as usize * RGBA_CHANNELS as usize]);
         }
         (cropped, width, height)
     } else {
@@ -706,17 +678,13 @@ fn render(
         cap: buffer.capacity(),
         width,
         height,
-        stride: width * 4,
+        stride: width * RGBA_CHANNELS,
     })
 }
 
-// ---------------------------------------------------------------------------
-// Boundary helpers
-// ---------------------------------------------------------------------------
+// FFI 输入校验与 panic 转换。
 
-/// Runs `f`, converting `Err` into a status code and a thread-local message,
-/// and converting a panic into `BLITZ_ERR_PANIC`. Unwinding into C is UB, so
-/// every entry point goes through here.
+// 将错误转为状态码和线程本地消息，将 panic 转成 BLITZ_ERR_PANIC，阻止跨 C 展开。
 fn guard<F>(f: F) -> c_int
 where
     F: FnOnce() -> Result<(), (c_int, String)>,
@@ -786,7 +754,7 @@ mod tests {
 
     #[test]
     fn the_message_says_what_the_caller_asked_for() {
-        // The case iv reported: a document of 36257 CSS px at scale 2.
+        // 复现 36257 CSS px 文档在 scale=2 时触发的物理高度错误。
         let (_, msg) = check_render_size("tall", 36257.0, 2.0, MAX_RENDER_HEIGHT, "").unwrap_err();
         assert!(msg.contains("72514 pixels tall"), "{msg}");
         assert!(msg.contains("36257 CSS px at scale 2"), "{msg}");
@@ -803,7 +771,7 @@ mod tests {
         assert_eq!(err.0, BLITZ_ERR_INVALID_ARG);
         assert!(err.1.contains("pixels wide"), "{}", err.1);
 
-        // A height that follows the content is checked after layout instead.
+        // 随内容扩展的高度在布局完成后校验。
         let tall = |fit_content_height| BlitzRenderOptions {
             height: 40000,
             scale: 2.0,

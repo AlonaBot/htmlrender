@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 环境凭据参与实际请求，但不能出现在 Go FlagSet 的默认值帮助文本中。
+// TestTokenHelp 验证环境凭据参与请求且帮助文本保持凭据私密。
 func TestTokenHelp(t *testing.T) {
 	t.Setenv("HTMLRENDER_TOKEN", "do-not-print-this-token")
 	flags := flag.NewFlagSet("render", flag.ContinueOnError)

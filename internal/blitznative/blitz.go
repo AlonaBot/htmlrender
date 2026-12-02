@@ -1,5 +1,6 @@
-// Package blitznative 是 xo/blitz v0.5.0 C ABI 绑定的精简版本。
-// 上游 MIT 许可证见同目录 LICENSE。这里只保留 SDK 实际使用的 HTML 渲染路径。
+// Package blitznative 绑定 Blitz C ABI，管理原生 Context、RGBA 内存和线程本地错误。
+//
+// [Context] 将原生图像复制到 Go 内存。绑定精简自 xo/blitz v0.5.0，许可见同目录 LICENSE。
 package blitznative
 
 /*
@@ -23,65 +24,68 @@ import (
 // ErrClosed 表示原生 Context 已释放。
 var ErrClosed = errors.New("blitz: context is closed")
 
+// InvalidArgument 对应原生桥接的输入错误状态码。
+const InvalidArgument = int(C.BLITZ_ERR_INVALID_ARG)
+
 // Error 保留原生调用名称、状态码与线程本地错误消息。
 type Error struct {
-	Op      string
-	Code    int
-	Message string
+	Operation string
+	Code      int
+	Message   string
 }
 
 // Error 返回包含原生状态码的完整调用错误。
 func (e *Error) Error() string {
-	return fmt.Sprintf("blitz: %s: %s (code %d)", e.Op, e.Message, e.Code)
+	return fmt.Sprintf("blitz: %s: %s (code %d)", e.Operation, e.Message, e.Code)
 }
 
 // Options 映射 C ABI 渲染参数，尺寸以 CSS 像素表示，Scale 为像素缩放。
 type Options struct {
-	Width, Height    uint32
-	Scale            float32
-	MaxHeight        uint32
-	BackgroundRGBA   uint32
-	NetTimeoutMillis uint32 // 子资源获取期限，单位为毫秒。
-	FitContentHeight bool
-	Selector         string
+	Width, Height              uint32
+	Scale                      float32
+	MaxHeight                  uint32
+	BackgroundRGBA             uint32
+	NetworkTimeoutMilliseconds uint32 // 子资源获取期限，单位为毫秒。
+	FitContentHeight           bool
+	Selector                   string
 }
 
 // DefaultOptions 读取当前 C ABI 定义的默认渲染参数。
 func DefaultOptions() Options {
 	d := C.blitz_render_options_default()
-	return Options{Width: uint32(d.width), Height: uint32(d.height), Scale: float32(d.scale), MaxHeight: uint32(d.max_height), BackgroundRGBA: uint32(d.background_rgba), NetTimeoutMillis: uint32(d.net_timeout_ms), FitContentHeight: d.fit_content_height != 0}
+	return Options{Width: uint32(d.width), Height: uint32(d.height), Scale: float32(d.scale), MaxHeight: uint32(d.max_height), BackgroundRGBA: uint32(d.background_rgba), NetworkTimeoutMilliseconds: uint32(d.net_timeout_ms), FitContentHeight: d.fit_content_height != 0}
 }
 
 // Context 拥有原生指针，锁保证渲染结束前不会被 Close 释放。
 type Context struct {
-	mu  sync.RWMutex
-	ptr *C.BlitzContext
+	mutex   sync.RWMutex
+	pointer *C.BlitzContext
 }
 
 // New 创建原生 Context；workerThreads 为零时使用桥接的默认线程设置。
 func New(workerThreads uint32) (*Context, error) {
+	// Context 创建与读取线程本地错误在同一个 OS 线程完成。
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	ptr := C.blitz_context_new(C.uint32_t(workerThreads))
-	if ptr == nil {
-		return nil, lastError("context_new", -1)
+	pointer := C.blitz_context_new(C.uint32_t(workerThreads))
+	if pointer == nil {
+		return nil, lastError("context_new", InvalidArgument)
 	}
-	c := &Context{ptr: ptr}
-	runtime.SetFinalizer(c, func(c *Context) { c.Close() })
+	c := &Context{pointer: pointer}
+	runtime.SetFinalizer(c, (*Context).Close)
 	return c, nil
 }
 
-// Close 释放原生 Context，重复关闭保留成功结果。
-func (c *Context) Close() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.ptr == nil {
-		return nil
+// Close 释放原生 Context，重复调用保持已关闭状态。
+func (c *Context) Close() {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	if c.pointer == nil {
+		return
 	}
-	C.blitz_context_free(c.ptr)
-	c.ptr = nil
+	C.blitz_context_free(c.pointer)
+	c.pointer = nil
 	runtime.SetFinalizer(c, nil)
-	return nil
 }
 
 // RenderHTML 渲染 HTML，将原生 RGBA 复制到 Go 内存后释放原生图像。
@@ -89,9 +93,9 @@ func (c *Context) RenderHTML(markup, baseURL string, opts Options) (*image.RGBA,
 	// 错误位于 Rust 的线程本地槽；原生调用和读取错误必须在同一 OS 线程。
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if c.ptr == nil {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+	if c.pointer == nil {
 		return nil, ErrClosed
 	}
 	defer runtime.KeepAlive(c)
@@ -108,7 +112,7 @@ func (c *Context) RenderHTML(markup, baseURL string, opts Options) (*image.RGBA,
 	options.scale = C.float(opts.Scale)
 	options.max_height = C.uint32_t(opts.MaxHeight)
 	options.background_rgba = C.uint32_t(opts.BackgroundRGBA)
-	options.net_timeout_ms = C.uint32_t(opts.NetTimeoutMillis)
+	options.net_timeout_ms = C.uint32_t(opts.NetworkTimeoutMilliseconds)
 	options.fit_content_height = 0
 	if opts.Selector != "" {
 		selector := C.CString(opts.Selector)
@@ -119,7 +123,7 @@ func (c *Context) RenderHTML(markup, baseURL string, opts Options) (*image.RGBA,
 		options.fit_content_height = 1
 	}
 	var rendered C.BlitzImage
-	code := C.blitz_render_html(c.ptr, source, base, &options, &rendered)
+	code := C.blitz_render_html(c.pointer, source, base, &options, &rendered)
 	if code != C.BLITZ_OK {
 		return nil, lastError("render_html", int(code))
 	}
@@ -131,6 +135,6 @@ func (c *Context) RenderHTML(markup, baseURL string, opts Options) (*image.RGBA,
 	return output, nil
 }
 
-func lastError(op string, code int) error {
-	return &Error{Op: op, Code: code, Message: C.GoString(C.blitz_last_error_message())}
+func lastError(operation string, code int) error {
+	return &Error{Operation: operation, Code: code, Message: C.GoString(C.blitz_last_error_message())}
 }

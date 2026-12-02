@@ -1,3 +1,4 @@
+# 构建固定上游来源的 Blitz HTML／RGBA 静态桥接库。
 [package]
 name = "blitz-c"
 version = "0.1.0"
@@ -8,82 +9,46 @@ description = "HTML/RGBA bridge for htmlrender's Go Blitz backend"
 repository = "https://github.com/AlonaBot/htmlrender"
 publish = false
 
-# The crate is named `blitz-c`, but the *library* is named `blitz`, and that is
-# what determines the static archive name: libblitz.a / blitz.lib.
+# crate 名为 blitz-c，静态库名由 [lib] 的 blitz 决定，产物为 libblitz.a／blitz.lib。
 [lib]
 name = "blitz"
 crate-type = ["staticlib"]
 
-# This crate is its own workspace root. Required, not cosmetic: cargo only
-# honours [patch] in a workspace root manifest, and the patch below is load
-# bearing (see the note above it).
+# Cargo 只在 workspace 根应用 [patch]，此 crate 独立作为根以应用下面的 vello 固定源。
 [workspace]
 
 [dependencies]
-# Blitz, pinned. All Blitz crates must share one git source + rev so they resolve
-# to a single checkout — mixing revs gives you two incompatible copies of
-# blitz-traits and a wall of trait-mismatch errors.
+# 全部 Blitz crate 使用同一个 Git 来源与提交，保证 blitz-traits 的类型身份一致。
 blitz-dom = { git = "https://github.com/dioxuslabs/blitz", rev = "c27b4ca14158dc457f35c78eb32b8c4fec906b7e" }
 blitz-html = { git = "https://github.com/dioxuslabs/blitz", rev = "c27b4ca14158dc457f35c78eb32b8c4fec906b7e" }
-# NOTE: blitz-net is deliberately NOT a dependency. It sets reqwest's
-# `native-tls` feature on its dependency line, unconditionally rather than
-# behind a cargo feature, so depending on it puts OpenSSL in the graph and
-# `-lssl -lcrypto` on every downstream link — and because cargo unions
-# features, nothing here can subtract it (`default-features = false` has no
-# effect; there is no rustls feature to pick instead). src/net.rs implements
-# blitz_traits::net::NetProvider against this crate's own reqwest instead.
-# Re-check that crate's manifest when bumping the pin: if it ever gates TLS
-# behind a feature, src/net.rs can go away.
+# shortcut: 当前 blitz-net 固定启用 native-tls，会给下游引入 -lssl -lcrypto；
+# 上游支持可选 TLS feature 后重新评估 src/net.rs 的独立实现。
 blitz-paint = { git = "https://github.com/dioxuslabs/blitz", rev = "c27b4ca14158dc457f35c78eb32b8c4fec906b7e" }
 blitz-traits = { git = "https://github.com/dioxuslabs/blitz", rev = "c27b4ca14158dc457f35c78eb32b8c4fec906b7e" }
 
-# AnyRender is declared against the same git source that blitz-paint uses, which
-# is the main branch. The source must be the same as blitz's. A different one,
-# such as crates.io or a pinned rev, puts two distinct `anyrender` crates in the
-# graph. `PaintScene` from one is not `PaintScene` from the other, and
-# `paint_scene(scene, ...)` stops compiling. Cargo does not allow a patch that
-# points at the same git source, so the commit is pinned in Cargo.lock, not here:
-#   cargo update -p anyrender --precise <commit>
-# Until blitz 0.3.0-beta.4 blitz used crates.io, and a [patch.crates-io] entry
-# pinned the rev.
+# AnyRender 与 blitz-paint 使用相同 Git main 来源，保证 PaintScene 的类型身份一致。
+# 提交固定在 Cargo.lock；升级使用 cargo update -p anyrender --precise <commit>。
 anyrender = { git = "https://github.com/DioxusLabs/anyrender", branch = "main" }
 anyrender_vello_cpu = { git = "https://github.com/DioxusLabs/anyrender", branch = "main", features = ["multithreading"] }
 
-# Must match the peniko that AnyRender and Blitz resolve to, since `Fill`,
-# `Rect` and `Color` cross the boundary between them.
+# Fill、Rect、Color 跨 AnyRender／Blitz 传递，peniko 版本保持一致。
 peniko = "0.6.0"
 
 url = "2.5"
 
-# TLS has to be opted into explicitly, or every https:// fetch fails at runtime.
-# The TLS backend itself is selected by the tls-* features below, not here.
-#
-# `webpki-roots` bundles Mozilla's root store into the binary, which is what you
-# want for a static library — it works in a scratch container with no
-# ca-certificates package installed. Swap it for `rustls-native-certs` if you
-# need the host trust store instead, e.g. behind a corporate MITM proxy.
-#
-# NOTE: default-features = false here does NOT guarantee OpenSSL stays out of the
-# build. Cargo unions features across the whole graph, so any other crate that
-# enables reqwest's `default-tls` or `native-tls` brings OpenSSL back in and you
-# get -lssl -lcrypto at link time, with no way to opt out from this manifest.
-# That is why blitz-net is not a dependency (see the note above). Verify with
-# `cargo tree -e features`.
+# 显式启用 TLS，后端由下方 tls-* feature 选择。webpki-roots 将 Mozilla 根证书随库打包。
+# Cargo feature 在依赖图中合并；变更 TLS 依赖后用 cargo tree -e features 核对 native-tls。
 reqwest = { version = "0.13", default-features = false, features = [
     "webpki-roots",
     "charset",
     "http2",
 ] }
 
-# Sub-resource fetching in src/net.rs: data: URLs.
+# src/net.rs 使用现有 data-url 解码 data: 资源。
 data-url = "0.3"
 
-# Only used by the tls-ring feature, to install the crypto provider.
-#
-# This version MUST match the rustls that reqwest resolves to, or the installed
-# provider applies to a different rustls than the one actually doing the
-# handshake, and connections fail at runtime with no crypto provider available.
-# Check with: cargo tree -i rustls
+# tls-ring 在 Context 创建时安装密码提供者；rustls 版本与 reqwest 实际使用的版本一致。
+# 使用 cargo tree -i rustls 核对，避免提供者安装到另一份 rustls。
 rustls = { version = "0.23", default-features = false, features = [
     "ring",
     "std",
@@ -91,51 +56,26 @@ rustls = { version = "0.23", default-features = false, features = [
 ], optional = true }
 tokio = { version = "1.42", features = ["rt-multi-thread", "time"] }
 
-# fontique is already in the graph through blitz. It is named here only so that
-# the `fontconfig-dlopen` feature below can switch on its feature of that name.
+# fontique 已由 Blitz 引入；此项为 fontconfig-dlopen 提供同名 feature 入口。
 fontique = { version = "0.12", default-features = false, optional = true }
 
 [features]
 default = ["tls-aws-lc"]
 
-# --- TLS backend (pick one) ---
-#
-# Both are pure-Rust stacks in the sense that matters here: neither links
-# OpenSSL, and neither needs a system TLS library at runtime. They differ in
-# what the *crypto* primitives are built from.
-#
-# tls-aws-lc: rustls with aws-lc-rs. The reqwest default. Fastest and FIPS-
-#   capable, but aws-lc-rs compiles C and assembly, so building it needs cmake
-#   and a C toolchain (plus NASM on Windows).
-#
-# tls-ring: rustls with ring, installed as the process default provider at
-#   context creation. Drops the cmake/NASM build requirement. ring still carries
-#   some assembly, but it vendors everything and adds no system dependency.
-#
-# Neither removes -lssl -lcrypto on its own if something else in the graph pulls
-# native-tls. Inspect `cargo tree -e features` when changing TLS dependencies.
+# TLS 后端二选一：两者均随库提供密码实现，运行时使用 rustls。
+# tls-aws-lc 使用 aws-lc-rs，需要 cmake、C 工具链，Windows 还需 NASM，支持 FIPS 场景。
+# tls-ring 在 Context 创建时安装 ring，编译无需 cmake／NASM；仍包含随源提供的汇编。
+# 更改依赖后核对 cargo tree -e features，确认其他 crate 引入的 TLS feature。
 tls-aws-lc = ["reqwest/rustls"]
 tls-ring = ["reqwest/rustls-no-provider", "dep:rustls"]
 
-# Load fontconfig with dlopen at run time instead of linking it. Off by default.
-#
-# Without it, building for Linux or BSD runs pkg-config for fontconfig, so the
-# build needs fontconfig development files for the *target*. A target with no
-# such sysroot, such as musl or FreeBSD built from a Linux host, cannot get
-# them, and has to use this feature. The cost: the archive no longer links
-# -lfontconfig, so a consumer that links fully statically gets no system fonts
-# and renders blank text. Set the feature with --features, not with the
-# RUST_FONTCONFIG_DLOPEN variable: the variable skips pkg-config but leaves
-# fontique looking for symbols that only the feature provides.
+# 默认直接链接 Fontconfig；此 feature 改为运行时 dlopen，适用于缺少目标 sysroot 的交叉构建。
+# 完全静态链接时该方式无法提供系统字体。使用 --features 开启，保持 Fontique 与符号一致。
 fontconfig-dlopen = ["dep:fontique", "fontique/fontconfig-dlopen"]
 
 [patch.crates-io]
-# Blitz builds against a development branch of vello, because glifo 0.4.0 with
-# the embolden change is not released yet (DioxusLabs/vello, branch
-# devin/glifo-0.4.0-embolden-2049). These three crates must come from that one
-# checkout. Blitz also patches vello_gpu, which this crate does not use. The rev is the one in the Cargo.lock of the pinned blitz, so this
-# builds what upstream builds. Drop the three lines when glifo 0.4.0 or newer is
-# on crates.io and blitz stops patching it.
+# shortcut: Blitz 使用未发布的 glifo embolden 实现，三个 crate 共同固定到上游锁文件的提交；
+# glifo 0.4.0+ 发布且 Blitz 移除对应 patch 后，随升级删除本段 patch。
 glifo = { git = "https://github.com/dioxuslabs/vello", rev = "be500db2b3a9cb3613de0e2c43f9358635c1f309" }
 vello_common = { git = "https://github.com/dioxuslabs/vello", rev = "be500db2b3a9cb3613de0e2c43f9358635c1f309" }
 vello_cpu = { git = "https://github.com/dioxuslabs/vello", rev = "be500db2b3a9cb3613de0e2c43f9358635c1f309" }

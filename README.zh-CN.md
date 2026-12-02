@@ -43,7 +43,7 @@ result, err := c.Render(ctx, htmlrender.Request{
     Engine: htmlrender.Chromium,
     Options: htmlrender.Options{Width: 800, Selector: "#card"},
 })
-// result.Data 为图片字节，Width/Height 为物理像素尺寸。
+// result.ImageBytes 为图片字节，Width/Height 为物理像素尺寸。
 ```
 
 客户端支持 `CGO_ENABLED=0` 构建；Chrome 和 Blitz 原生库由渲染端持有。字体、CSS 和图片通过下文的 `Assets` 随请求发送。
@@ -144,7 +144,7 @@ set -x HTMLRENDER_TOKEN '自行管理的访问凭据'
 
 配置凭据后，渲染与取图均需 `Authorization: Bearer <token>`，健康检查继续公开。AstrBot 引用保持 `{"code":0,"message":"success","data":{"id":"data/<id>.png"}}`；图片保留至显式清理。错误保留完整内容。
 
-应用内使用 HTTP Handler 时，直接返回图片可省略 `httpapi.Config.DataDir`；AstrBot `json=true` 需要指定目录，首次使用时创建。
+应用内使用 HTTP Handler 时，直接返回图片可省略 `httpapi.Config.ImageDirectory`；AstrBot `json=true` 需要指定目录，首次使用时创建。
 
 排队任务响应 context 取消；Chromium 取消当前 BrowserContext。已进入 Blitz 原生调用的任务在调用返回后释放槽并报告取消。客户端关闭时释放自己的空闲连接，共享服务继续运行。
 

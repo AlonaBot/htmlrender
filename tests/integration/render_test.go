@@ -19,7 +19,7 @@ import (
 	card "github.com/AlonaBot/htmlrender/tests/testdata/card"
 )
 
-// 同一份随包资源通过两引擎和两种调用入口出图，尺寸与透明边界由解码结果核对。
+// TestRendering 验证本地与 HTTP 经两个真实引擎输出一致的尺寸与透明边界。
 func TestRendering(t *testing.T) {
 	r, err := htmlrender.New(htmlrender.Config{Engines: map[string]htmlrender.EngineConfig{
 		htmlrender.Blitz:    {New: blitz.New},
@@ -33,17 +33,18 @@ func TestRendering(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	api, err := httpapi.New(r, httpapi.Config{DataDir: t.TempDir(), Token: "integration-secret"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	api := httpapi.New(r, httpapi.Config{ImageDirectory: t.TempDir(), Token: "integration-secret"})
 	server := httptest.NewServer(api)
 	defer server.Close()
 	remote, err := client.New(client.Config{Endpoint: server.URL, Token: "integration-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer remote.Close()
+	defer func() {
+		if err := remote.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	assets, err := htmlrender.AssetsFromFS(card.Files)
 	if err != nil {
 		t.Fatal(err)
@@ -57,12 +58,12 @@ func TestRendering(t *testing.T) {
 			t.Run(engine+"/"+caller.name, func(t *testing.T) {
 				result, err := caller.render(context.Background(), htmlrender.Request{
 					HTML: card.HTML, Assets: assets, Engine: engine,
-					Options: htmlrender.Options{Width: 800, DPR: 1.3, Selector: "#card", OmitBackground: true},
+					Options: htmlrender.Options{Width: 800, DeviceScaleFactor: 1.3, Selector: "#card", OmitBackground: true},
 				})
 				if err != nil {
 					t.Fatal(err)
 				}
-				img, err := png.Decode(bytes.NewReader(result.Data))
+				img, err := png.Decode(bytes.NewReader(result.ImageBytes))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -76,11 +77,11 @@ func TestRendering(t *testing.T) {
 					if err := os.MkdirAll(directory, 0755); err != nil {
 						t.Fatal(err)
 					}
-					if err := os.WriteFile(filepath.Join(directory, engine+"-"+caller.name+".png"), result.Data, 0644); err != nil {
+					if err := os.WriteFile(filepath.Join(directory, engine+"-"+caller.name+".png"), result.ImageBytes, 0644); err != nil {
 						t.Fatal(err)
 					}
 				}
-				t.Logf("%s: %dx%d, %d bytes, %s", result.Engine, result.Width, result.Height, len(result.Data), result.Duration)
+				t.Logf("%s: %dx%d, %d bytes, %s", result.Engine, result.Width, result.Height, len(result.ImageBytes), result.Duration)
 			})
 		}
 	}
@@ -91,7 +92,11 @@ func TestRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer other.Close()
+	defer func() {
+		if err := other.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if _, err := other.Render(context.Background(), htmlrender.Request{HTML: "<h1>still running</h1>"}); err != nil {
 		t.Fatal(err)
 	}

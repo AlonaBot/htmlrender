@@ -11,6 +11,7 @@
 | `sdk/backend/chromium` | 浏览器、独立页面与资源加载 | `Factory`、`New`；启动 Chromium，执行页面脚本 |
 | `sdk/client` | 远程请求、鉴权与结果解析 | `New`、`Client.Render`；只持有自己的 HTTP 连接池 |
 | `sdk/httpapi` | 通用和 AstrBot HTTP 协议 | `New`；按配置持久化 AstrBot 图片引用 |
+| `internal/renderhttp` | 渲染 HTTP 路径与自定义响应头的单一协议定义 | 供 HTTP 客户端、Handler 与本机控制引用，无状态与副作用 |
 | `internal/blitznative`、`native/blitz-c` | Go/C/Rust ABI、线程本地错误和原生内存归属 | 仅供 Blitz 后端调用；原生内存复制到 Go 后释放 |
 | `internal/local` | 实例锁、Unix 控制 socket、服务启动与关闭 | 供 CLI 装配；管理运行目录与服务进程 |
 | `cmd/h2i` | 参数、信号、输入输出和依赖装配 | `h2i render/start/serve/status/stop/version` |
@@ -23,12 +24,13 @@
 `A -> B` 表示 A 的 Go 文件导入 B；这与运行时调用方向分别描述。下面列出当前的跨包依赖，标准库和已声明的第三方依赖由 `go.mod` 管理。
 
 - `sdk/htmlrender`：不导入其他本仓包，通过注入的 `Backend` 调用引擎。
-- `sdk/client`、`sdk/httpapi`、`sdk/backend/chromium` -> `sdk/htmlrender`。
+- `sdk/client`、`sdk/httpapi` -> `sdk/htmlrender`、`internal/renderhttp`。
+- `sdk/backend/chromium` -> `sdk/htmlrender`。
 - `sdk/backend/blitz` -> `sdk/htmlrender`、`internal/blitznative`。
-- `internal/local` -> `sdk/htmlrender`、`sdk/client`。
+- `internal/local` -> `sdk/htmlrender`、`sdk/client`、`internal/renderhttp`。
 - `cmd/h2i` -> `sdk/htmlrender`、`sdk/client`、`sdk/httpapi`、两个 `sdk/backend`、`internal/local`。
 - `tests` -> 公开 SDK 和测试素材。`cmd/h2i` 的同包测试可测试参数处理。
-- `internal/blitznative` 不导入其他本仓 Go 包。
+- `internal/blitznative`、`internal/renderhttp` 不导入其他本仓 Go 包。
 
 Blitz 后端通过 `internal/blitznative` 调用原生桥接。
 
@@ -46,7 +48,7 @@ Blitz 后端通过 `internal/blitznative` 调用原生桥接。
 - Renderer 拥有引擎和活动任务；`Close` 停止接收新任务，等待已进入的任务后关闭后端。Chromium 共用浏览器、每次请求创建页面上下文；Blitz 原生调用结束后释放任务槽。
 - Chromium 连接失效后，后续新请求串行重建共享浏览器；正在执行的失败请求保留错误。后端可选的 `Err() error` 使状态快照反映运行故障，健康接口在任一引擎失败时返回 HTTP 503，恢复后返回 200。
 - macOS 的 Rust/C 渲染调用持有逐次 autorelease pool，在文档和绘制对象销毁后排空 CoreText 自动释放对象；Go 绑定在同一 OS 线程内完成调用。
-- `h2i render` 默认在当前进程内创建 Renderer，完成后关闭；`--endpoint` 显式选择 HTTP 服务。`start`、`serve` 管理常驻服务，使用实例锁与私有 Unix socket；HTTP 客户端关闭只释放自己的连接池。`RuntimeDir` 由服务运行端持有。
+- `h2i render` 默认在当前进程内创建 Renderer，完成后关闭；`--endpoint` 显式选择 HTTP 服务。`start`、`serve` 管理常驻服务，使用实例锁与私有 Unix socket；HTTP 客户端关闭只释放自己的连接池。`RuntimeDirectory` 由服务运行端持有。
 - 默认本机运行目录继续使用用户缓存中的 `t2i-go/default`，保留已有实例和图片的位置。主库包名为 `htmlrender`，命令名为 `h2i`。
 - `/v1/render` 是通用渲染入口；`/text2img/generate` 与 `/text2img/data/` 保留 AstrBot 已有协议含义。
 - Docker 将运行状态和图片放在 `/var/lib/htmlrender`。HTML 可以执行脚本和访问渲染账号可访问的资源；服务凭据交给受信调用方，部署边界见[部署指南](docs/deployment.zh-CN.md)。

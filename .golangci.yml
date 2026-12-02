@@ -1,0 +1,5 @@
+# golangci-lint v2 全量检查，存量与新增问题使用同一规则。
+version: "2"
+
+linters:
+  default: standard

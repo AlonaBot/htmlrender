@@ -68,7 +68,7 @@ func renderCard(ctx context.Context, endpoint, token string) error {
     if err != nil {
         return err
     }
-    return os.WriteFile("card.png", result.Data, 0644)
+    return os.WriteFile("card.png", result.ImageBytes, 0644)
 }
 ```
 
@@ -106,4 +106,4 @@ defer renderer.Close()
 result, err := renderer.Render(ctx, request)
 ```
 
-本地 Blitz 按[原生链接指南](../native/README.zh-CN.md)构建；HTTP 客户端支持 `CGO_ENABLED=0`。两种调用都从 `result.Data` 取得图片，处理 `err` 后可保存文件，或按 [AlonaBot 接入指南](alonabot.zh-CN.md)发送给用户。
+本地 Blitz 按[原生链接指南](../native/README.zh-CN.md)构建；HTTP 客户端支持 `CGO_ENABLED=0`。两种调用都从 `result.ImageBytes` 取得图片，处理 `err` 后可保存文件，或按 [AlonaBot 接入指南](alonabot.zh-CN.md)发送给用户。

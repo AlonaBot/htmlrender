@@ -12,6 +12,7 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -30,14 +31,14 @@ import (
 
 // Backend 持有共享浏览器；每次 Render 创建独立页面上下文。
 type Backend struct {
-	mu              sync.Mutex // 保护共享浏览器的替换、状态读取与关闭。
+	mutex           sync.Mutex // 保护共享浏览器的替换、状态读取与关闭。
 	executable      string
 	closed          bool
-	ctx             context.Context
+	context         context.Context
 	cancel          context.CancelFunc
 	allocatorCancel context.CancelFunc
 	closeOnce       sync.Once
-	closeErr        error
+	closeError      error
 }
 
 // Factory 使多个并行任务槽共享同一个 browser；每个任务仍使用独立页面。
@@ -72,16 +73,16 @@ func (b *Backend) start() error {
 		allocatorCancel()
 		return err
 	}
-	b.ctx, b.cancel, b.allocatorCancel = root, cancel, allocatorCancel
+	b.context, b.cancel, b.allocatorCancel = root, cancel, allocatorCancel
 	return nil
 }
 
 func (b *Backend) browserError() error {
-	if err := b.ctx.Err(); err != nil {
+	if err := b.context.Err(); err != nil {
 		return fmt.Errorf("browser stopped: %w", err)
 	}
 	select {
-	case <-chromedp.FromContext(b.ctx).Browser.LostConnection:
+	case <-chromedp.FromContext(b.context).Browser.LostConnection:
 		return errors.New("browser connection lost")
 	default:
 		return nil
@@ -90,8 +91,8 @@ func (b *Backend) browserError() error {
 
 // Err 返回共享浏览器当前的退出或连接错误，供运行状态检查使用。
 func (b *Backend) Err() error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
 	if b.closed {
 		return htmlrender.ErrClosed
 	}
@@ -99,8 +100,8 @@ func (b *Backend) Err() error {
 }
 
 func (b *Backend) browserContext() (context.Context, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
 	if b.closed {
 		return nil, htmlrender.ErrClosed
 	}
@@ -112,8 +113,11 @@ func (b *Backend) browserContext() (context.Context, error) {
 			return nil, err
 		}
 	}
-	return b.ctx, nil
+	return b.context, nil
 }
+
+// chromedp 用百分数表示整页截图质量；Renderer 负责最终图片编码。
+const maximumScreenshotQuality = 100
 
 var headTag = regexp.MustCompile(`(?i)<head(?:\s[^>]*)?>`)
 
@@ -122,10 +126,10 @@ type backgroundParams struct {
 	Color backgroundColor `json:"color"`
 }
 type backgroundColor struct {
-	R int     `json:"r"`
-	G int     `json:"g"`
-	B int     `json:"b"`
-	A float64 `json:"a"`
+	Red   int     `json:"r"`
+	Green int     `json:"g"`
+	Blue  int     `json:"b"`
+	Alpha float64 `json:"a"`
 }
 
 func withBase(markup, base string) string {
@@ -159,10 +163,11 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 			return nil, err
 		}
 		// file 资源需要 file 页面来源；about:blank 的不透明来源会拦截它们。
-		if base.Scheme == "file" {
+		switch base.Scheme {
+		case "file":
 			navigationURL = base.String()
 			fileSource = true
-		} else if base.Scheme == "http" || base.Scheme == "https" {
+		case "http", "https":
 			documentURL.Scheme, documentURL.Host = base.Scheme, base.Host
 			navigationURL = documentURL.String()
 		}
@@ -172,13 +177,13 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 	defer cancel()
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
-	loading, endLoading := context.WithTimeout(tab, time.Duration(doc.Options.ResourceTimeoutMS)*time.Millisecond)
+	loading, endLoading := context.WithTimeout(tab, time.Duration(doc.Options.ResourceTimeoutMilliseconds)*time.Millisecond)
 	defer endLoading()
-	var mu sync.Mutex
+	var mutex sync.Mutex
 	var failures []string
 	resourceError := func() error {
-		mu.Lock()
-		defer mu.Unlock()
+		mutex.Lock()
+		defer mutex.Unlock()
 		if len(failures) == 0 {
 			return nil
 		}
@@ -187,17 +192,17 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 	requests := make(map[network.RequestID]string)
 	resourceTypes := make(map[network.RequestID]network.ResourceType)
 	if err := chromedp.Listen(loading, func(event any) {
-		mu.Lock()
-		defer mu.Unlock()
+		mutex.Lock()
+		defer mutex.Unlock()
 		switch event := event.(type) {
 		case *fetch.EventRequestPaused:
 			// CDP 事件回调运行在消息循环内；命令必须由另一个 goroutine 发出。
 			go func() {
-				_, err := cdp.Call(loading, chromedp.FromContext(loading).Target, fetch.FulfillRequest, fetch.FulfillRequestParams{RequestID: event.RequestID, ResponseCode: 200, ResponseHeaders: []*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html; charset=utf-8"}}, Body: []byte(withBase(doc.HTML, doc.BaseURL))})
+				_, err := cdp.Call(loading, chromedp.FromContext(loading).Target, fetch.FulfillRequest, fetch.FulfillRequestParams{RequestID: event.RequestID, ResponseCode: http.StatusOK, ResponseHeaders: []*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html; charset=utf-8"}}, Body: []byte(withBase(doc.HTML, doc.BaseURL))})
 				if err != nil {
-					mu.Lock()
+					mutex.Lock()
 					failures = append(failures, "provide HTML document: "+err.Error())
-					mu.Unlock()
+					mutex.Unlock()
 				}
 			}()
 		case *network.EventRequestWillBeSent:
@@ -220,14 +225,14 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 			if event.Type == network.ResourceTypeOther {
 				return
 			}
-			if event.Response.Status >= 400 {
+			if event.Response.Status >= http.StatusBadRequest {
 				failures = append(failures, fmt.Sprintf("HTTP %d for %s", event.Response.Status, event.Response.URL))
 			}
 		case *network.EventResponseReceivedExtraInfo:
 			if resourceTypes[event.RequestID] == network.ResourceTypeOther {
 				return
 			}
-			if event.StatusCode >= 400 {
+			if event.StatusCode >= http.StatusBadRequest {
 				failures = append(failures, fmt.Sprintf("HTTP %d for %s", event.StatusCode, requests[event.RequestID]))
 			}
 		case *runtime.EventExceptionThrown:
@@ -241,7 +246,7 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 		return nil, err
 	}
 	if err := chromedp.Do(loading,
-		chromedp.EmulateViewport(int64(doc.Options.Width), int64(doc.Options.Height), chromedp.EmulateScale(doc.Options.DPR)),
+		chromedp.EmulateViewport(int64(doc.Options.Width), int64(doc.Options.Height), chromedp.EmulateScale(doc.Options.DeviceScaleFactor)),
 		chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
 			_, err := cdp.Call(ctx, target, network.Enable, network.EnableParams{})
 			if err != nil {
@@ -286,7 +291,7 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, &htmlrender.InputError{Message: fmt.Sprintf("selector %q: %v", doc.Options.Selector, err)}
+			return nil, &htmlrender.InputError{Cause: fmt.Errorf("selector %q: %w", doc.Options.Selector, err)}
 		}
 	}
 	_, err = chromedp.Run(loading, chromedp.Evaluate[bool](`(async () => {
@@ -317,12 +322,12 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 		if err != nil {
 			return nil, err
 		}
-		dpr := doc.Options.DPR
+		dpr := doc.Options.DeviceScaleFactor
 		x, y := math.Round(bounds.X*dpr), math.Round(bounds.Y*dpr)
 		width := math.Round((bounds.X+bounds.Width)*dpr) - x
 		height := math.Round((bounds.Y+bounds.Height)*dpr) - y
 		if bounds.X < 0 || bounds.Y < 0 || width <= 0 || height <= 0 {
-			return nil, &htmlrender.InputError{Message: fmt.Sprintf("selector %q has no screenshot area in the document", doc.Options.Selector)}
+			return nil, &htmlrender.InputError{Cause: fmt.Errorf("selector %q has no screenshot area in the document", doc.Options.Selector)}
 		}
 		data, err = chromedp.Run(tab, chromedp.Action[[]byte](func(ctx context.Context, target *chromedp.Target) ([]byte, error) {
 			capture, err := cdp.Call(ctx, target, page.CaptureScreenshot, page.CaptureScreenshotParams{
@@ -334,8 +339,11 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 			}
 			return capture.Data, nil
 		}))
+		if err != nil {
+			return nil, err
+		}
 	} else if doc.Options.FullPage == nil || *doc.Options.FullPage {
-		data, err = chromedp.Run(tab, chromedp.FullScreenshot(100))
+		data, err = chromedp.Run(tab, chromedp.FullScreenshot(maximumScreenshotQuality))
 	} else {
 		data, err = chromedp.Run(tab, chromedp.CaptureScreenshot())
 	}
@@ -348,12 +356,12 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 // Close 关闭共享浏览器，并保留第一次关闭的结果。
 func (b *Backend) Close() error {
 	b.closeOnce.Do(func() {
-		b.mu.Lock()
-		defer b.mu.Unlock()
+		b.mutex.Lock()
+		defer b.mutex.Unlock()
 		b.closed = true
-		b.closeErr = chromedp.Cancel(b.ctx)
+		b.closeError = chromedp.Cancel(b.context)
 		b.cancel()
 		b.allocatorCancel()
 	})
-	return b.closeErr
+	return b.closeError
 }
