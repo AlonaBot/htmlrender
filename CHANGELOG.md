@@ -7,7 +7,7 @@ User-visible changes are recorded under Unreleased until a version is published.
 ### Added
 
 - Dockerfile and Docker Compose deployment with Chromium, Blitz, Chinese fonts, service health and persistent image storage.
-- Repository architecture, development and deployment guides, coding standards, comment workflow and executable engineering checks.
+- Repository architecture, development and deployment guides, coding standards and comment workflow.
 - Custom HTML and template guides using Go's `html/template`, bundled resources and the existing SDK.
 
 ### Changed
@@ -19,6 +19,7 @@ User-visible changes are recorded under Unreleased until a version is published.
 
 ### Removed
 
+- Custom repository-structure, import and comment checks and their Makefile/CI entry points.
 - **Breaking:** remove the AlonaBot configuration plugin and `sdk/alonabot` connection service. Business plugins now configure their own endpoint and token and connect through `sdk/client`.
 - Duplicate demo and example programs. Usage remains in the README; integration resources live under `tests/testdata`.
 - The checked-in Blitz DOM source copy. Cargo resolves the pinned upstream dependency; image decoding follows upstream behavior described in the README.

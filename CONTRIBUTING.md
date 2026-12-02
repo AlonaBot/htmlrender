@@ -6,6 +6,6 @@ See the [development guide](docs/development.md) for setup, checks and diagnosis
 
 Read the current diff, callers and public contract before editing. Update both public translations and the Changelog when usage changes. Preserve native lockfiles, source notices and licenses. Obtain maintainer approval before adding dependencies.
 
-Select `make check`, `make test` and `make integration` for the affected behavior. Container changes require an image build and requests through both engines; prerequisites and exact commands live in the development guide.
+Select `make vet`, `make test` and `make integration` for the affected behavior. Container changes require an image build and requests through both engines; prerequisites and exact commands live in the development guide.
 
 Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md) to explain the problem, resulting behavior, compatibility, actual validation and remaining gaps. Use synthetic reproduction data and keep credentials local. Commit, push, merge, tag and publish only within the user's explicit authorization.

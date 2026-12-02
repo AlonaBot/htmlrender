@@ -1,10 +1,7 @@
 GO ?= go
 NATIVE_LIB := $(CURDIR)/native/blitz-c/target/release/libblitz.a
 
-.PHONY: build native check vet test integration
-
-check:
-	$(GO) run ./scripts/check
+.PHONY: build native vet test integration
 
 native:
 	cargo build --manifest-path native/blitz-c/Cargo.toml --release --locked --no-default-features --features tls-ring

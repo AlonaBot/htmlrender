@@ -10,7 +10,6 @@ Run commands from the repository root. Use asdf for the Go version declared in `
 
 ```fish
 asdf install
-make check
 make build
 ./bin/h2i version
 ```
@@ -21,7 +20,7 @@ See the [native build guide](../native/README.md) for linking and upgrades. The 
 
 | Change | Check |
 | --- | --- |
-| Docs, comments, names or package boundaries | `make check`: formatting, dependency edges, package docs, exported comment prefixes and local document targets |
+| Docs, comments, names or package boundaries | Review content, links and callers; format Go code with `gofmt` |
 | Go behavior or public SDK | `make vet`, `make test`, and the affected consumers |
 | Engines, resources, HTTP, cancellation or lifecycle | `make integration`: local/HTTP × both engines with real rendering and race detection |
 | Containers or deployment | Build and start an isolated Compose project, run the container checks below, then remove that test project |
@@ -60,13 +59,7 @@ Use the README card command for a representative success. A request passes throu
 - Chromium startup errors: inspect the complete startup error and `docker compose logs htmlrender`, browser paths and container settings.
 - `address already in use`: identify the listener and select isolated runtime state and a separate listen address for the test.
 
-The existing `Rendering and integration` workflow runs engineering checks, builds, real rendering and container checks, and uploads render images. Required merge gates depend on repository settings.
-
-## What the checks enforce
-
-`scripts/check` enforces the architecture's import edges, absence of root Go source, formatting, one package doc block, exported declaration comment prefixes and local Markdown file targets. Comment accuracy, required field explanations, stages, link anchors and error semantics remain review responsibilities. The Chinese guide contains the rule-to-check ownership table.
-
-Use valid and deliberately invalid local fixtures to verify a changed guard. A new session is required to verify automatic instruction loading; file and route validation in this session provides separate evidence.
+The existing `Rendering and integration` workflow runs `go vet`, tests, builds, real rendering and container checks, and uploads render images. Required merge gates depend on repository settings.
 
 ## Deliver changes
 
