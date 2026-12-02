@@ -1,8 +1,36 @@
-# htmlrender
+English · [简体中文](README.zh-CN.md)
 
-Render HTML and Markdown cards into images from Go. Use an embedded renderer, a shared HTTP service, or a lightweight HTTP client. Both **Blitz** and **Chromium** are available.
+<h1 align="center">htmlrender</h1>
 
-[简体中文](README.zh-CN.md) · [AlonaBot integration](docs/alonabot.md) · [Native build](native/README.md)
+<p align="center">
+  <a href="https://github.com/AlonaBot/htmlrender/actions/workflows/ci.yml"><img src="https://github.com/AlonaBot/htmlrender/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT"></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.3-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" alt="Go 1.27.3"></a>
+  <a href="https://github.com/AlonaBot/htmlrender/releases/latest"><img src="https://img.shields.io/github/v/release/AlonaBot/htmlrender?style=flat-square&amp;color=22B8CF" alt="Release"></a>
+  <a href="https://pkg.go.dev/github.com/AlonaBot/htmlrender"><img src="https://img.shields.io/badge/Go-Reference-00ADD8?style=flat-square" alt="Go Reference"></a>
+</p>
+
+<p align="center">Render HTML and Markdown cards into images from Go.<br>Embed the renderer, run a shared HTTP service, or call one with a lightweight client.</p>
+
+<p align="center">
+  <a href="docs/templates.md">Templates</a> ·
+  <a href="docs/alonabot.md">AlonaBot integration</a> ·
+  <a href="docs/deployment.md">Deployment</a> ·
+  <a href="native/README.md">Native build</a> ·
+  <a href="changelog/README.md">Changelog</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="https://github.com/AlonaBot/htmlrender/issues/new">Report an issue</a>
+</p>
+
+## Features
+
+- **Two engines**: **Blitz** renders static HTML/CSS on the CPU with a small memory footprint; **Chromium** runs a full browser with JavaScript. Choose per request.
+- **Three ways to call**: render in process with `htmlrender.New`, serve `POST /v1/render` from `h2i serve` or Docker Compose, or call a service through `client`, which builds with `CGO_ENABLED=0`.
+- **Self-contained cards**: send fonts, CSS and images with the request as `Assets`; relative paths keep their meaning.
+- **Precise output**: capture an element by selector or a clip rectangle, choose viewport-only or full-page output, scale by DPR, and write PNG with transparency or JPEG.
+- **Shared rendering**: per-engine concurrency, lazy initialization, health checks and Chromium recovery let several bots share one renderer.
+
+## Choose an entry point
 
 | Use case | Entry point |
 | --- | --- |
@@ -14,8 +42,6 @@ Render HTML and Markdown cards into images from Go. Use an embedded renderer, a 
 The main Go package `htmlrender` is the module root, `github.com/AlonaBot/htmlrender`; the CLI executable is `h2i`.
 
 Public packages are the root package, `client`, `server`, `engine/blitz` and `engine/chromium`. CLI process management and native bindings live under `internal`, and integration tests and their resources under `tests`. All Go packages share the root `go.mod`.
-
-For a ready-to-run shared service, use the [Docker and Compose guide](docs/deployment.md). For repository work, read [development](docs/development.md), [contributing](CONTRIBUTING.md) and the [Changelog](changelog/README.md).
 
 ## Call a remote service
 
@@ -147,7 +173,7 @@ Embed the HTTP API in another server with `server.New(renderer, server.Config{To
 
 Queued requests respond to context cancellation. Chromium cancels the request's browser context. An in-progress Blitz native call completes before its engine instance is released and cancellation is reported. Closing a client releases its idle connections and leaves the service running.
 
-## Local resource sample
+## Resource usage
 
 Measured on 2026-11-29, macOS arm64, release build, a 640×460 card at DPR 1 over loopback HTTP. Startup includes engine warmup; warm rendering is the wall-clock median of the next five requests. RSS is the idle service and all child processes after those renders.
 
@@ -158,7 +184,17 @@ Measured on 2026-11-29, macOS arm64, release build, a 640×460 card at DPR 1 ove
 
 After fixing macOS native autorelease accumulation on 2026-11-30, 1100 consecutive Blitz HTTP renders of the same bundled card used 57.9 MiB RSS at request 100 and 60.2 MiB at request 1100, with four concurrent clients and engine concurrency 1. The sample includes bundled fonts, CSS and images.
 
-## Verify the implementation
+## Documentation and contributing
+
+| What you want to do | Start here |
+| --- | --- |
+| Render custom HTML or Go templates | [Custom HTML and templates](docs/templates.md) |
+| Call a renderer from an AlonaBot plugin | [AlonaBot integration](docs/alonabot.md) |
+| Run a shared service with Docker | [Docker and Compose](docs/deployment.md) |
+| Build and link the Blitz native library | [Native build](native/README.md) |
+| Change the code or run checks | [Development](docs/development.md) · [Architecture](ARCHITECTURE.md) · [Coding standards](docs/coding-standards.md) |
+| Report a problem or submit a change | [Contributing](CONTRIBUTING.md) |
+| See what changed between versions | [Changelog](changelog/README.md) |
 
 ```fish
 make test
@@ -167,4 +203,6 @@ make integration
 
 `make integration` exercises local/HTTP × Blitz/Chromium with real resources and race detection. It requires Chrome. CI runs these checks on Linux amd64 and uploads the rendered PNGs. macOS arm64 is the local development platform. Platform-specific plugin integration tests belong in the consuming plugin's repository.
 
-Project code uses [MIT](LICENSE). The native bridge and test font retain their source licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
+## License
+
+Project code uses the [MIT License](LICENSE). The native bridge and test font retain their source licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).

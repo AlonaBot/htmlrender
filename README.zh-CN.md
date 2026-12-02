@@ -1,8 +1,36 @@
-# htmlrender
+[English](README.md) · 简体中文
 
-将 HTML 或 Markdown 卡片渲染为图片，提供本地 Go 库、独立 HTTP 服务和轻量客户端，同时支持 **Blitz** 与 **Chromium**。
+<h1 align="center">htmlrender</h1>
 
-[English](README.md) · [AlonaBot 接入](docs/alonabot.zh-CN.md) · [原生构建](native/README.zh-CN.md)
+<p align="center">
+  <a href="https://github.com/AlonaBot/htmlrender/actions/workflows/ci.yml"><img src="https://github.com/AlonaBot/htmlrender/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT"></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.3-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" alt="Go 1.27.3"></a>
+  <a href="https://github.com/AlonaBot/htmlrender/releases/latest"><img src="https://img.shields.io/github/v/release/AlonaBot/htmlrender?style=flat-square&amp;color=22B8CF" alt="Release"></a>
+  <a href="https://pkg.go.dev/github.com/AlonaBot/htmlrender"><img src="https://img.shields.io/badge/Go-Reference-00ADD8?style=flat-square" alt="Go Reference"></a>
+</p>
+
+<p align="center">在 Go 中把 HTML 与 Markdown 卡片渲染为图片。<br>可进程内渲染、部署共享 HTTP 服务，或用轻量客户端调用。</p>
+
+<p align="center">
+  <a href="docs/templates.zh-CN.md">模板</a> ·
+  <a href="docs/alonabot.zh-CN.md">AlonaBot 接入</a> ·
+  <a href="docs/deployment.zh-CN.md">部署</a> ·
+  <a href="native/README.zh-CN.md">原生构建</a> ·
+  <a href="changelog/README.zh-CN.md">更新日志</a> ·
+  <a href="CONTRIBUTING.zh-CN.md">贡献指南</a> ·
+  <a href="https://github.com/AlonaBot/htmlrender/issues/new">反馈问题</a>
+</p>
+
+## 核心特性
+
+- **双引擎**：**Blitz** 在 CPU 上渲染静态 HTML/CSS，内存占用小；**Chromium** 运行完整浏览器并支持 JavaScript。每个请求可单独选择。
+- **三种调用方式**：用 `htmlrender.New` 在进程内渲染；由 `h2i serve` 或 Docker Compose 提供 `POST /v1/render`；或通过支持 `CGO_ENABLED=0` 构建的 `client` 调用服务。
+- **卡片自带素材**：字体、CSS 与图片作为 `Assets` 随请求发送，相对路径保持原有含义。
+- **精确输出**：按 Selector 或裁剪区域截取，选择仅视口或整页输出，按 DPR 缩放，输出支持透明背景的 PNG 或 JPEG。
+- **共享渲染端**：按引擎设置并发、首次使用时初始化，配合健康检查与 Chromium 自动恢复，多个 Bot 可共用同一渲染端。
+
+## 选择入口
 
 | 使用方式 | 入口 |
 | --- | --- |
@@ -14,8 +42,6 @@
 主库包 `htmlrender` 位于 module 根，导入路径为 `github.com/AlonaBot/htmlrender`；命令名为 `h2i`。
 
 公开包为根包、`client`、`server`、`engine/blitz` 与 `engine/chromium`。CLI 进程管理和原生绑定放在 `internal`，集成测试与素材放在 `tests`。所有 Go 包共用根目录的 `go.mod`。
-
-部署共享服务可直接使用 [Docker 与 Compose](docs/deployment.zh-CN.md)；参与仓库开发见[开发指南](docs/development.zh-CN.md)、[贡献指南](CONTRIBUTING.zh-CN.md)和 [更新日志](changelog/README.zh-CN.md)。
 
 ## 调用远程服务
 
@@ -147,7 +173,7 @@ set -x HTMLRENDER_TOKEN '自行管理的访问凭据'
 
 排队任务响应 context 取消；Chromium 取消当前 BrowserContext。已进入 Blitz 原生调用的任务在调用返回后归还引擎实例并报告取消。客户端关闭时释放自己的空闲连接，共享服务继续运行。
 
-## 本地资源样本
+## 资源占用
 
 2026-11-29，macOS arm64，Release 构建，640×460 资料卡、DPR 1，经回环 HTTP 调用。启动时间包含引擎预热；热渲染为后续五次请求的墙钟时间中位数，RSS 为这些请求完成后的服务及全部子进程合计。
 
@@ -158,7 +184,17 @@ set -x HTMLRENDER_TOKEN '自行管理的访问凭据'
 
 2026-11-30 修复 macOS 原生自动释放对象积累后，同一资料卡经 Blitz HTTP 连续渲染 1100 次，客户端并发 4、引擎并发 1；第 100 次和第 1100 次的服务 RSS 分别为 57.9、60.2 MiB。该样本覆盖随包字体、CSS 和图片。
 
-## 验证
+## 文档与贡献
+
+| 你想做什么 | 从这里开始 |
+| --- | --- |
+| 渲染自定义 HTML 或 Go 模板 | [自定义 HTML 与模板](docs/templates.zh-CN.md) |
+| 在 AlonaBot 插件中调用渲染端 | [AlonaBot 接入](docs/alonabot.zh-CN.md) |
+| 用 Docker 运行共享服务 | [Docker 与 Compose](docs/deployment.zh-CN.md) |
+| 构建并链接 Blitz 原生库 | [原生构建](native/README.zh-CN.md) |
+| 修改代码或运行检查 | [开发指南](docs/development.zh-CN.md) · [架构](ARCHITECTURE.md) · [编码规范](docs/coding-standards.zh-CN.md) |
+| 反馈问题或提交改动 | [贡献指南](CONTRIBUTING.zh-CN.md) |
+| 查看版本变化 | [更新日志](changelog/README.zh-CN.md) |
 
 ```fish
 make test
@@ -167,4 +203,6 @@ make integration
 
 `make integration` 通过真实素材验证本地／HTTP × Blitz／Chromium，并启用 race 检查。该命令需要 Chrome。CI 在 Linux amd64 执行并上传渲染图片；本地开发平台为 macOS arm64。平台专用的插件集成测试由业务插件仓库维护。
 
-项目代码采用 [MIT](LICENSE)，原生来源与示例字体保留各自许可，详见[第三方说明](THIRD_PARTY_NOTICES.md)。
+## 许可
+
+项目代码采用 [MIT 许可](LICENSE)，原生来源与示例字体保留各自许可，详见[第三方说明](THIRD_PARTY_NOTICES.md)。
