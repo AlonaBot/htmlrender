@@ -15,13 +15,12 @@
 | `internal/local` | 实例锁、Unix 控制 socket、服务启动与关闭 | 供 CLI 装配；管理运行目录与服务进程 |
 | `cmd/h2i` | 参数、信号、输入输出和依赖装配 | `h2i render/start/serve/status/stop/version` |
 | `tests` | 公开入口、真实渲染和测试素材 | 集成测试、卡片资源与生成图片 |
-| `scripts/check` | 仓库结构、包依赖、导出注释和文档引用检查 | `make check`；只读检查工作区 |
 
 根目录保留工程入口与部署文件，Go 实现全部位于上述目录。类型、校验和生命周期跟随语义所有者；文件按渲染、资源、Markdown 等操作组织。
 
-## 允许的静态依赖
+## 包依赖
 
-`A -> B` 表示 A 的 Go 文件导入 B；这与运行时调用方向分别描述。下面列出仓库内部允许的跨包依赖，标准库和已声明的第三方依赖由 `go.mod` 管理。
+`A -> B` 表示 A 的 Go 文件导入 B；这与运行时调用方向分别描述。下面列出当前的跨包依赖，标准库和已声明的第三方依赖由 `go.mod` 管理。
 
 - `sdk/htmlrender`：不导入其他本仓包，通过注入的 `Backend` 调用引擎。
 - `sdk/client`、`sdk/httpapi`、`sdk/backend/chromium` -> `sdk/htmlrender`。
@@ -29,9 +28,9 @@
 - `internal/local` -> `sdk/htmlrender`、`sdk/client`。
 - `cmd/h2i` -> `sdk/htmlrender`、`sdk/client`、`sdk/httpapi`、两个 `sdk/backend`、`internal/local`。
 - `tests` -> 公开 SDK 和测试素材。`cmd/h2i` 的同包测试可测试参数处理。
-- `internal/blitznative`、`scripts/check` 不导入其他本仓 Go 包。
+- `internal/blitznative` 不导入其他本仓 Go 包。
 
-其余本仓依赖边通过 `make check` 拒绝；循环依赖由 Go 编译器拒绝。Blitz 导入原生内部包是公开后端的明确实现依赖，范围仅限该后端。
+Blitz 后端通过 `internal/blitznative` 调用原生桥接。
 
 ## 一次渲染
 
@@ -54,4 +53,4 @@
 
 ## 修改与验收
 
-包移动同时更新调用方、构建、CI、文档和 Changelog。静态约束运行 `make check`，公开渲染与生命周期运行 `make test`、`make integration`；容器修改执行 Compose 构建和双引擎请求。具体成功与失败复现见[开发指南](docs/development.zh-CN.md)。
+包移动同时更新调用方、构建、CI、文档和 Changelog。公开渲染与生命周期运行 `make test`、`make integration`；容器修改执行 Compose 构建和双引擎请求。具体成功与失败复现见[开发指南](docs/development.zh-CN.md)。

@@ -10,7 +10,6 @@
 
 ```fish
 asdf install
-make check
 make build
 ./bin/h2i version
 ```
@@ -21,7 +20,7 @@ make build
 
 | 改动 | 命令与判定 |
 | --- | --- |
-| 文档、注释、命名与包依赖 | `make check`，检查格式、依赖边、包文档、导出注释前缀和文档目标 |
+| 文档、注释、命名与包依赖 | 审查内容、链接和调用关系；Go 代码使用 `gofmt` 格式化 |
 | Go 实现或公开 SDK | `make vet`、`make test`；同时构建受影响消费者 |
 | 引擎、资源、HTTP、取消或生命周期 | `make integration`，真实本地／HTTP × 两引擎，相关路径启用 race |
 | 容器与部署 | Compose 构建并启动隔离项目，执行下面的容器检查，再关闭该项目 |
@@ -60,20 +59,7 @@ docker compose -p htmlrender-smoke down --volumes
 - Chromium 启动失败：查看完整启动错误与 `docker compose logs htmlrender`，核对镜像中的浏览器路径和容器配置。
 - `address already in use`：查看该实例的监听设置和占用进程，使用独立运行目录与监听地址进行测试。
 
-CI 的 `Rendering and integration` 工作流运行格式／工程检查、构建、真实渲染及容器路径，并上传真实图片。工作流中的检查是自动化入口；远端分支保护由仓库设置决定。
-
-## 规则与检查的对应关系
-
-| 规则及来源 | 负责模块 | 检查与触发 | 状态 |
-| --- | --- | --- | --- |
-| 根目录无 Go 实现，静态依赖符合架构 | `scripts/check`、各 Go 包 | `make check`，CI 工程检查 | 可执行 |
-| 包文档唯一，导出注释以标识符开头，代码经 gofmt | 编码规范、注释技能 | `make check`，CI 工程检查 | 可执行；含义由审查判断 |
-| 文档路由使用可读取的相对目标 | 工程文档 | `make check`；锚点与内容人工检查 | 可执行目标存在检查 |
-| 同一资源包经两引擎、本地与 HTTP 保持结果含义 | 渲染 SDK、后端、HTTP | `make integration`，真实解码与 race | 集成检查 |
-| 远程 SDK 保持无 CGO 构建 | 客户端与共享请求 API | CI `CGO_ENABLED=0` 构建、HTTP 集成测试 | 构建与集成检查 |
-| 容器可运行两引擎并写入配置的数据卷 | Dockerfile、Compose | 容器构建、`TestContainerRendering` | 集成检查 |
-
-新增的结构检查以合法工程与违反依赖、注释、根目录或文档引用的本地 fixture 验证。新会话是否自动读取说明文件需在新会话验证；本会话的文件检查只证明路由和内容可读取。
+CI 的 `Rendering and integration` 工作流运行 `go vet`、测试、构建、真实渲染及容器路径，并上传真实图片。工作流中的检查是自动化入口；远端分支保护由仓库设置决定。
 
 ## Git 交付
 

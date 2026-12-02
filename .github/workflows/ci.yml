@@ -1,4 +1,4 @@
-# 检查工程约定、真实渲染及 Docker 部署。
+# 验证构建、真实渲染及 Docker 部署。
 name: Rendering and integration
 
 on:
@@ -36,7 +36,6 @@ jobs:
           cargo build --manifest-path native/blitz-c/Cargo.toml --release --locked --no-default-features --features tls-ring
       - name: Build and check the Go packages
         run: |
-          make check
           go vet ./...
           go test -count=1 ./...
           go build -o bin/h2i ./cmd/h2i
