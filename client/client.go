@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/htmlrender"
 	"github.com/AlonaBot/htmlrender/internal/renderhttp"
-	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 )
 
 // HTTPError 保留服务响应状态和完整错误正文。
@@ -83,19 +83,19 @@ func (c *Client) Render(ctx context.Context, request htmlrender.Request) (result
 	if response.StatusCode != http.StatusOK {
 		return htmlrender.Result{}, &HTTPError{response.StatusCode, string(data)}
 	}
-	width, err := strconv.Atoi(response.Header.Get(renderhttp.ImageWidthHeader))
+	width, err := strconv.Atoi(response.Header.Get(renderhttp.WidthHeader))
 	if err != nil {
-		return htmlrender.Result{}, fmt.Errorf("invalid %s: %w", renderhttp.ImageWidthHeader, err)
+		return htmlrender.Result{}, fmt.Errorf("invalid %s: %w", renderhttp.WidthHeader, err)
 	}
-	height, err := strconv.Atoi(response.Header.Get(renderhttp.ImageHeightHeader))
+	height, err := strconv.Atoi(response.Header.Get(renderhttp.HeightHeader))
 	if err != nil {
-		return htmlrender.Result{}, fmt.Errorf("invalid %s: %w", renderhttp.ImageHeightHeader, err)
+		return htmlrender.Result{}, fmt.Errorf("invalid %s: %w", renderhttp.HeightHeader, err)
 	}
 	elapsed, err := time.ParseDuration(response.Header.Get(renderhttp.DurationHeader))
 	if err != nil {
 		return htmlrender.Result{}, fmt.Errorf("invalid %s: %w", renderhttp.DurationHeader, err)
 	}
-	return htmlrender.Result{ImageBytes: data, MediaType: response.Header.Get("Content-Type"), Width: width, Height: height, Engine: response.Header.Get(renderhttp.EngineHeader), Duration: elapsed}, nil
+	return htmlrender.Result{ImageBytes: data, MediaType: response.Header.Get("Content-Type"), Width: width, Height: height, Engine: htmlrender.EngineName(response.Header.Get(renderhttp.EngineHeader)), Duration: elapsed}, nil
 }
 
 // Close 释放此客户端的空闲连接；共享服务保持运行。

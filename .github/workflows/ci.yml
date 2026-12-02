@@ -80,7 +80,7 @@ jobs:
           go vet ./...
           go test -count=1 ./...
           go build -o bin/h2i ./cmd/h2i
-          CGO_ENABLED=0 go build ./sdk/client ./sdk/httpapi ./sdk/backend/chromium ./internal/local
+          CGO_ENABLED=0 go build . ./client ./server ./engine/chromium ./internal/local
       - name: Render through both engines and HTTP, with race detection
         run: go test -race -tags integration -count=1 -v ./tests/integration
       - name: Upload the real render images
@@ -108,7 +108,7 @@ jobs:
           cache-dependency-path: go.sum
       - name: Build and start the container
         run: docker compose -p htmlrender-ci up --build --wait
-      - name: Render and store images through the public API
+      - name: Render through the public API
         run: CGO_ENABLED=0 go test -count=1 -tags container -run TestContainerRendering -v ./tests/integration
       - name: Upload the container render images
         if: always()

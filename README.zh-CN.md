@@ -6,27 +6,27 @@
 
 | 使用方式 | 入口 |
 | --- | --- |
-| 小服务器或多个 Bot 共享渲染端 | `sdk/client` 连接自行部署的服务 |
-| Go 应用进程内渲染 | `htmlrender.New` 登记所需后端 |
+| 小服务器或多个 Bot 共享渲染端 | `client` 连接自行部署的服务 |
+| Go 应用进程内渲染 | `htmlrender.New` 登记所需引擎 |
 | 命令行与长期驻留服务 | `cmd/h2i` |
-| AlonaBot 插件调用渲染服务 | `sdk/client`，地址与凭据由业务插件配置 |
+| AlonaBot 插件调用渲染服务 | `client`，地址与凭据由业务插件配置 |
 
-主库包名为 `htmlrender`，导入路径为 `github.com/AlonaBot/htmlrender/sdk/htmlrender`；module 路径为 `github.com/AlonaBot/htmlrender`，命令名为 `h2i`。
+主库包 `htmlrender` 位于 module 根，导入路径为 `github.com/AlonaBot/htmlrender`；命令名为 `h2i`。
 
-公开扩展包统一放在 `sdk`，CLI 进程管理和原生绑定放在 `internal`，集成测试与素材放在 `tests`。所有 Go 包共用根目录的 `go.mod`。公开导入路径统一为 `github.com/AlonaBot/htmlrender/sdk/...`，根目录保留工程入口与部署文件。
+公开包为根包、`client`、`server`、`engine/blitz` 与 `engine/chromium`。CLI 进程管理和原生绑定放在 `internal`，集成测试与素材放在 `tests`。所有 Go 包共用根目录的 `go.mod`。
 
 部署共享服务可直接使用 [Docker 与 Compose](docs/deployment.zh-CN.md)；参与仓库开发见[开发指南](docs/development.zh-CN.md)、[贡献指南](CONTRIBUTING.zh-CN.md)和 [Changelog](CHANGELOG.md)。
 
 ## 调用远程服务
 
 ```fish
-go get github.com/AlonaBot/htmlrender/sdk/htmlrender@main
+go get github.com/AlonaBot/htmlrender@main
 ```
 
 ```go
 import (
-    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
-    "github.com/AlonaBot/htmlrender/sdk/client"
+    "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/client"
 )
 
 c, err := client.New(client.Config{
@@ -41,7 +41,7 @@ defer c.Close()
 result, err := c.Render(ctx, htmlrender.Request{
     HTML: `<article id="card" style="width:600px;padding:24px"><h1>你好，世界</h1></article>`,
     Engine: htmlrender.Chromium,
-    Options: htmlrender.Options{Width: 800, Selector: "#card"},
+    Options: htmlrender.Options{ViewportWidth: 800, Selector: "#card"},
 })
 // result.ImageBytes 为图片字节，Width/Height 为物理像素尺寸。
 ```
@@ -52,14 +52,14 @@ result, err := c.Render(ctx, htmlrender.Request{
 
 ```go
 import (
-    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
-    "github.com/AlonaBot/htmlrender/sdk/backend/chromium"
+    "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/engine/chromium"
 )
 
 renderer, err := htmlrender.New(htmlrender.Config{
     DefaultEngine: htmlrender.Chromium,
-    Engines: map[string]htmlrender.EngineConfig{
-        htmlrender.Chromium: {New: chromium.Factory(""), Concurrency: 2},
+    Engines: map[htmlrender.EngineName]htmlrender.EngineConfig{
+        htmlrender.Chromium: {New: chromium.New(""), Concurrency: 2},
     },
 })
 if err != nil {
@@ -70,9 +70,9 @@ defer renderer.Close()
 result, err := renderer.Render(ctx, htmlrender.Request{Markdown: "# 来自 Go 的卡片"})
 ```
 
-宿主持有并共享 Renderer。Chromium 的任务槽共用浏览器，每个请求使用独立 BrowserContext；Blitz 每槽持有独立原生 Context。引擎首次使用时初始化，也可调用 `Warmup(engine)` 提前准备。`Close` 等待已进入的任务结束后关闭后端。
+宿主持有并共享 Renderer。`Concurrency` 指定每个引擎可并行的渲染数：Chromium 的并发实例共用浏览器，每个请求使用独立 BrowserContext；Blitz 每个并发实例持有独立原生 Context。引擎首次使用时初始化，也可调用 `Warmup(engine)` 提前准备。`Close` 等待已进入的任务结束后关闭已初始化的引擎。
 
-使用 Blitz 时导入 `github.com/AlonaBot/htmlrender/sdk/backend/blitz`，登记 `htmlrender.Blitz: {New: blitz.New}`，按[原生链接说明](native/README.zh-CN.md)构建。默认引擎为空时选 Blitz，请求省略引擎时沿用运行端配置；失败保留完整原因。
+使用 Blitz 时导入 `github.com/AlonaBot/htmlrender/engine/blitz`，登记 `htmlrender.Blitz: {New: blitz.New()}`，按[原生链接说明](native/README.zh-CN.md)构建。默认引擎为空时选 Blitz，请求省略引擎时沿用运行端配置；失败保留完整原因。
 
 ## 随卡片传递字体与图片
 
@@ -85,7 +85,7 @@ result, err := c.Render(ctx, htmlrender.Request{
     HTML: `<link rel="stylesheet" href="styles/card.css"><article id="card">你好</article>`,
     Assets: assets,
     Engine: htmlrender.Chromium,
-    Options: htmlrender.Options{Selector: "#card", OmitBackground: true},
+    Options: htmlrender.Options{Selector: "#card", Transparent: true},
 })
 ```
 
@@ -127,8 +127,7 @@ make build
 ```fish
 set -x HTMLRENDER_TOKEN '自行管理的访问凭据'
 ./bin/h2i serve --listen 127.0.0.1:8999 \
-    --runtime-dir /var/lib/htmlrender/runtime \
-    --data-dir /var/lib/htmlrender/images
+    --runtime-dir /var/lib/htmlrender/runtime
 ```
 
 在回环监听前配置 HTTPS 反向代理，或通过私网访问，客户端填写相应地址与凭据。空凭据延续现有本地免鉴权流程。
@@ -137,16 +136,16 @@ set -x HTMLRENDER_TOKEN '自行管理的访问凭据'
 
 | HTTP 路由 | 行为 |
 | --- | --- |
-| `POST /v1/render` | JSON 请求，返回图片及 `X-Image-Width`、`X-Image-Height`、`X-Render-Engine`、`X-Render-Duration` |
-| `POST /text2img/generate` | AstrBot 风格入口，默认返回图片；`json=true` 返回持久化引用 |
-| `GET /text2img/data/<id>.png` | 读取持久化图片，也支持 `.jpeg` |
+| `POST /v1/render` | JSON 请求，返回图片及 `X-Render-Width`、`X-Render-Height`、`X-Render-Engine`、`X-Render-Duration` |
 | `GET /healthz` | 引擎和运行状态，省略凭据 |
 
-配置凭据后，渲染与取图均需 `Authorization: Bearer <token>`，健康检查继续公开。AstrBot 引用保持 `{"code":0,"message":"success","data":{"id":"data/<id>.png"}}`；图片保留至显式清理。错误保留完整内容。
+请求正文是 `htmlrender.Request` 的 JSON 形式；选项字段为 Go 字段名的 snake case，例如 `viewport_width`、`viewport_only`、`format`、`jpeg_quality` 和 `transparent`，`resource_timeout_ms` 以整毫秒传递 `ResourceTimeout`。未知字段会被拒绝。
 
-应用内使用 HTTP Handler 时，直接返回图片可省略 `httpapi.Config.ImageDirectory`；AstrBot `json=true` 需要指定目录，首次使用时创建。
+配置凭据后，渲染需 `Authorization: Bearer <token>`，健康检查继续公开。失败返回 `{"error":"<完整原因>"}`，调用方可修正的输入错误为 HTTP 400，其余为 500。
 
-排队任务响应 context 取消；Chromium 取消当前 BrowserContext。已进入 Blitz 原生调用的任务在调用返回后释放槽并报告取消。客户端关闭时释放自己的空闲连接，共享服务继续运行。
+在其他服务中嵌入 HTTP 接口时使用 `server.New(renderer, server.Config{Token: token})`，它返回 `http.Handler`。
+
+排队任务响应 context 取消；Chromium 取消当前 BrowserContext。已进入 Blitz 原生调用的任务在调用返回后归还引擎实例并报告取消。客户端关闭时释放自己的空闲连接，共享服务继续运行。
 
 ## 本地资源样本
 

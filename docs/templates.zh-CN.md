@@ -34,8 +34,8 @@ import (
     "html/template"
     "os"
 
-    "github.com/AlonaBot/htmlrender/sdk/client"
-    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
+    "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/client"
 )
 
 func renderCard(ctx context.Context, endpoint, token string) error {
@@ -61,7 +61,7 @@ func renderCard(ctx context.Context, endpoint, token string) error {
         HTML:   markup.String(),
         Engine: htmlrender.Blitz,
         Options: htmlrender.Options{
-            Width: 800, Selector: "#card",
+            ViewportWidth: 800, Selector: "#card",
         },
     }
     result, err := c.Render(ctx, request)
@@ -89,13 +89,13 @@ if err != nil {
 
 ## 在当前进程内渲染
 
-模板和请求构造过程相同。导入 `github.com/AlonaBot/htmlrender/sdk/backend/blitz`，将 HTTP 客户端替换为本地 Renderer：
+模板和请求构造过程相同。导入 `github.com/AlonaBot/htmlrender/engine/blitz`，将 HTTP 客户端替换为本地 Renderer：
 
 ```go
 renderer, err := htmlrender.New(htmlrender.Config{
     DefaultEngine: htmlrender.Blitz,
-    Engines: map[string]htmlrender.EngineConfig{
-        htmlrender.Blitz: {New: blitz.New},
+    Engines: map[htmlrender.EngineName]htmlrender.EngineConfig{
+        htmlrender.Blitz: {New: blitz.New()},
     },
 })
 if err != nil {

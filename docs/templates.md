@@ -34,8 +34,8 @@ import (
     "html/template"
     "os"
 
-    "github.com/AlonaBot/htmlrender/sdk/client"
-    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
+    "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/client"
 )
 
 func renderCard(ctx context.Context, endpoint, token string) error {
@@ -61,7 +61,7 @@ func renderCard(ctx context.Context, endpoint, token string) error {
         HTML:   markup.String(),
         Engine: htmlrender.Blitz,
         Options: htmlrender.Options{
-            Width: 800, Selector: "#card",
+            ViewportWidth: 800, Selector: "#card",
         },
     }
     result, err := c.Render(ctx, request)
@@ -89,13 +89,13 @@ Paths are relative to `assets`, preserving the directory structure during transp
 
 ## Render inside the current process
 
-Keep the same template and request. Import `github.com/AlonaBot/htmlrender/sdk/backend/blitz` and replace the HTTP client with a local renderer:
+Keep the same template and request. Import `github.com/AlonaBot/htmlrender/engine/blitz` and replace the HTTP client with a local renderer:
 
 ```go
 renderer, err := htmlrender.New(htmlrender.Config{
     DefaultEngine: htmlrender.Blitz,
-    Engines: map[string]htmlrender.EngineConfig{
-        htmlrender.Blitz: {New: blitz.New},
+    Engines: map[htmlrender.EngineName]htmlrender.EngineConfig{
+        htmlrender.Blitz: {New: blitz.New()},
     },
 })
 if err != nil {

@@ -1,4 +1,4 @@
-// Package blitz 通过本仓的 HTML/RGBA 桥接提供 CPU 渲染后端。
+// Package blitz 通过本仓的 HTML/RGBA 桥接提供 CPU 渲染引擎。
 package blitz
 
 import (
@@ -9,45 +9,48 @@ import (
 	"math"
 	"time"
 
+	"github.com/AlonaBot/htmlrender"
 	"github.com/AlonaBot/htmlrender/internal/blitznative"
-	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 )
 
-// Backend 持有一个由当前任务槽独占使用的原生 Context。
-type Backend struct{ native *blitznative.Context }
+// Engine 持有一个由当前引擎实例独占使用的原生 Context。
+type Engine struct{ native *blitznative.Context }
 
 // CPU 渲染器按 uint16 计数并向上对齐瓦片，物理高度上限见原生桥接 MAX_RENDER_HEIGHT。
 const maximumRenderHeight = 65_532
 
-// New 创建后端，由 Renderer 在使用结束后关闭。
-func New() (htmlrender.Backend, error) {
-	ctx, err := blitznative.New(0)
-	if err != nil {
-		return nil, err
+// New 返回登记到 [htmlrender.EngineConfig] 的构造函数；每次调用创建独立原生 Context，
+// 由 Renderer 在使用结束后关闭。
+func New() func() (htmlrender.Engine, error) {
+	return func() (htmlrender.Engine, error) {
+		ctx, err := blitznative.New(0)
+		if err != nil {
+			return nil, err
+		}
+		return &Engine{native: ctx}, nil
 	}
-	return &Backend{native: ctx}, nil
 }
 
-// Render 读取文档资源并渲染图像；进入原生调用后在返回时报告取消。
-func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Image, error) {
+// Render 读取页面资源并渲染图像；进入原生调用后在返回时报告取消。
+func (e *Engine) Render(ctx context.Context, page htmlrender.Page) (image.Image, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	opts := blitznative.DefaultOptions()
-	if uint64(doc.Options.Width) > math.MaxUint32 || uint64(doc.Options.Height) > math.MaxUint32 {
+	if uint64(page.Options.ViewportWidth) > math.MaxUint32 || uint64(page.Options.ViewportHeight) > math.MaxUint32 {
 		return nil, &htmlrender.InputError{Cause: errors.New("blitz viewport dimensions exceed uint32")}
 	}
-	opts.Width, opts.Height = uint32(doc.Options.Width), uint32(doc.Options.Height)
-	opts.Scale = float32(doc.Options.DeviceScaleFactor)
+	opts.Width, opts.Height = uint32(page.Options.ViewportWidth), uint32(page.Options.ViewportHeight)
+	opts.Scale = float32(page.Options.DeviceScaleFactor)
 	// 使用引擎实际像素上限，避免沿用桥接默认 4000 CSS px 的长图上限。
 	maxHeight := math.Floor(maximumRenderHeight / float64(opts.Scale))
 	if maxHeight < 1 || maxHeight > math.MaxUint32 {
 		return nil, &htmlrender.InputError{Cause: errors.New("blitz scale is outside supported dimension range")}
 	}
 	opts.MaxHeight = uint32(maxHeight)
-	opts.FitContentHeight = doc.Options.FullPage == nil || *doc.Options.FullPage
-	opts.Selector = doc.Options.Selector
-	opts.NetworkTimeoutMilliseconds = uint32(doc.Options.ResourceTimeoutMilliseconds)
+	opts.FitContentHeight = !page.Options.ViewportOnly
+	opts.Selector = page.Options.Selector
+	opts.NetworkTimeoutMilliseconds = uint32(page.Options.ResourceTimeout.Milliseconds())
 	if deadline, ok := ctx.Deadline(); ok {
 		remaining := time.Until(deadline).Milliseconds()
 		if remaining < 1 {
@@ -57,10 +60,10 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 			opts.NetworkTimeoutMilliseconds = uint32(remaining)
 		}
 	}
-	if doc.Options.OmitBackground {
+	if page.Options.Transparent {
 		opts.BackgroundRGBA = 0
 	}
-	img, err := b.native.RenderHTML(doc.HTML, doc.BaseURL, opts)
+	img, err := e.native.RenderHTML(page.HTML, page.BaseURL, opts)
 	if err != nil {
 		var nativeError *blitznative.Error
 		if errors.As(err, &nativeError) && nativeError.Code == blitznative.InvalidArgument {
@@ -74,8 +77,8 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 	return img, nil
 }
 
-// Close 释放当前任务槽持有的原生 Context。
-func (b *Backend) Close() error {
-	b.native.Close()
+// Close 释放当前引擎实例持有的原生 Context。
+func (e *Engine) Close() error {
+	e.native.Close()
 	return nil
 }

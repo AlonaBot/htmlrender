@@ -20,15 +20,15 @@
 ## 在自己的插件中调用
 
 ```fish
-go get github.com/AlonaBot/htmlrender/sdk/client@main
+go get github.com/AlonaBot/htmlrender/client@main
 ```
 
 ```go
 import (
     "github.com/AlonaBot/AlonaBot/sdk"
     "github.com/AlonaBot/AlonaBot/sdk/media"
-    "github.com/AlonaBot/htmlrender/sdk/client"
-    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
+    "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/client"
 )
 
 p.Command("card").Handle(func(c *sdk.CommandContext) error {
@@ -60,6 +60,6 @@ p.Command("card").Handle(func(c *sdk.CommandContext) error {
 
 `client.New` 创建持有 `endpoint` 与 `token` 快照的 HTTP 客户端，由调用方持有并关闭。此例每次处理命令时读取当前配置；每次渲染继承传入 context 的期限与取消。
 
-`sdk/client` 支持 `CGO_ENABLED=0` 构建。Blitz、Chromium 和字体由渲染服务管理；业务插件自行维护 AlonaBot SDK 版本与媒体接入测试。此例使用 AlonaBot v0.5 的命令上下文，当前 SDK 约定见[插件开发指南](https://alonabot.github.io/docs/tutorial/project)。
+`client` 支持 `CGO_ENABLED=0` 构建。Blitz、Chromium 和字体由渲染服务管理；业务插件自行维护 AlonaBot SDK 版本与媒体接入测试。此例使用 AlonaBot v0.5 的命令上下文，当前 SDK 约定见[插件开发指南](https://alonabot.github.io/docs/tutorial/project)。
 
 Core 与图片发送集成测试放在业务插件仓库，使用相同的渲染服务连接配置。测试方法见[插件测试指南](https://alonabot.github.io/docs/tutorial/testing)。

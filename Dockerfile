@@ -40,4 +40,4 @@ WORKDIR /var/lib/htmlrender
 EXPOSE 8999
 HEALTHCHECK CMD curl --fail --silent http://127.0.0.1:8999/healthz >/dev/null || exit 1
 ENTRYPOINT ["h2i"]
-CMD ["serve", "--listen", "0.0.0.0:8999", "--runtime-dir", "/var/lib/htmlrender/runtime", "--data-dir", "/var/lib/htmlrender/images", "--chrome", "/usr/local/bin/htmlrender-chromium"]
+CMD ["serve", "--listen", "0.0.0.0:8999", "--runtime-dir", "/var/lib/htmlrender/runtime", "--chrome", "/usr/local/bin/htmlrender-chromium"]

@@ -11,19 +11,19 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/AlonaBot/htmlrender/sdk/backend/blitz"
-	"github.com/AlonaBot/htmlrender/sdk/backend/chromium"
-	"github.com/AlonaBot/htmlrender/sdk/client"
-	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
-	"github.com/AlonaBot/htmlrender/sdk/httpapi"
+	"github.com/AlonaBot/htmlrender"
+	"github.com/AlonaBot/htmlrender/client"
+	"github.com/AlonaBot/htmlrender/engine/blitz"
+	"github.com/AlonaBot/htmlrender/engine/chromium"
+	"github.com/AlonaBot/htmlrender/server"
 	card "github.com/AlonaBot/htmlrender/tests/testdata/card"
 )
 
 // TestRendering 验证本地与 HTTP 经两个真实引擎输出一致的尺寸与透明边界。
 func TestRendering(t *testing.T) {
-	r, err := htmlrender.New(htmlrender.Config{Engines: map[string]htmlrender.EngineConfig{
-		htmlrender.Blitz:    {New: blitz.New},
-		htmlrender.Chromium: {New: chromium.Factory(os.Getenv("CHROME_BIN"))},
+	r, err := htmlrender.New(htmlrender.Config{Engines: map[htmlrender.EngineName]htmlrender.EngineConfig{
+		htmlrender.Blitz:    {New: blitz.New()},
+		htmlrender.Chromium: {New: chromium.New(os.Getenv("CHROME_BIN"))},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -33,10 +33,9 @@ func TestRendering(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	api := httpapi.New(r, httpapi.Config{ImageDirectory: t.TempDir(), Token: "integration-secret"})
-	server := httptest.NewServer(api)
-	defer server.Close()
-	remote, err := client.New(client.Config{Endpoint: server.URL, Token: "integration-secret"})
+	service := httptest.NewServer(server.New(r, server.Config{Token: "integration-secret"}))
+	defer service.Close()
+	remote, err := client.New(client.Config{Endpoint: service.URL, Token: "integration-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,12 +52,12 @@ func TestRendering(t *testing.T) {
 		name   string
 		render func(context.Context, htmlrender.Request) (htmlrender.Result, error)
 	}{{"local", r.Render}, {"http", remote.Render}}
-	for _, engine := range []string{htmlrender.Blitz, htmlrender.Chromium} {
+	for _, engine := range []htmlrender.EngineName{htmlrender.Blitz, htmlrender.Chromium} {
 		for _, caller := range callers {
-			t.Run(engine+"/"+caller.name, func(t *testing.T) {
+			t.Run(string(engine)+"/"+caller.name, func(t *testing.T) {
 				result, err := caller.render(context.Background(), htmlrender.Request{
 					HTML: card.HTML, Assets: assets, Engine: engine,
-					Options: htmlrender.Options{Width: 800, DeviceScaleFactor: 1.3, Selector: "#card", OmitBackground: true},
+					Options: htmlrender.Options{ViewportWidth: 800, DeviceScaleFactor: 1.3, Selector: "#card", Transparent: true},
 				})
 				if err != nil {
 					t.Fatal(err)
@@ -77,7 +76,7 @@ func TestRendering(t *testing.T) {
 					if err := os.MkdirAll(directory, 0755); err != nil {
 						t.Fatal(err)
 					}
-					if err := os.WriteFile(filepath.Join(directory, engine+"-"+caller.name+".png"), result.ImageBytes, 0644); err != nil {
+					if err := os.WriteFile(filepath.Join(directory, string(engine)+"-"+caller.name+".png"), result.ImageBytes, 0644); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -88,7 +87,7 @@ func TestRendering(t *testing.T) {
 	if err := remote.Close(); err != nil {
 		t.Fatal(err)
 	}
-	other, err := client.New(client.Config{Endpoint: server.URL, Token: "integration-secret"})
+	other, err := client.New(client.Config{Endpoint: service.URL, Token: "integration-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}

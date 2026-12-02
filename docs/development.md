@@ -25,7 +25,7 @@ See the [native build guide](../native/README.md) for linking and upgrades. The 
 | Engines, resources, HTTP, cancellation or lifecycle | `make integration`: local/HTTP × both engines with real rendering and race detection |
 | Containers or deployment | Build and start an isolated Compose project, run the container checks below, then remove that test project |
 
-Ordinary protocol tests use synthetic pixels; integration checks render real images. `HTMLRENDER_OUTPUT_DIR` saves the rendered images and `CHROME_BIN` selects the test browser. The shared API, HTTP client and Chromium backend support `CGO_ENABLED=0`; Blitz links the native archive explicitly.
+Ordinary protocol tests use synthetic pixels; integration checks render real images. `HTMLRENDER_OUTPUT_DIR` saves the rendered images and `CHROME_BIN` selects the test browser. The root package, `client`, `server` and `engine/chromium` support `CGO_ENABLED=0`; Blitz links the native archive explicitly.
 
 ```fish
 set -x HTMLRENDER_OUTPUT_DIR "$PWD/tmp/rendered"
@@ -39,7 +39,7 @@ Repeat or expand passing checks only after a new change, failure or unresolved c
 ```fish
 bash scripts/check-repository.sh
 git diff --check
-gofmt -l cmd internal sdk tests
+gofmt -l *.go client cmd engine internal server tests
 make lint
 ```
 
@@ -59,11 +59,11 @@ env CGO_ENABLED=0 HTMLRENDER_TEST_ENDPOINT=http://127.0.0.1:8999 \
 docker compose -p htmlrender-smoke down --volumes
 ```
 
-The check sends the same Chinese card and resources through both engines, decodes the PNGs, checks dimensions, and exercises an invalid engine and stored-image reference. Remove only the test project and its volume. Normal data-preserving shutdown is documented in deployment.
+The check sends the same Chinese card and resources through both engines, decodes the PNGs, checks dimensions, and checks the HTTP status and cause for an invalid engine. Remove only the test project and its volume. Normal data-preserving shutdown is documented in deployment.
 
 ## Diagnose a result
 
-Use the README card command for a representative success. A request passes through validation, a task slot, request resources, the backend and encoding. HTTP errors retain their status and complete body; renderer errors preserve their causes.
+Use the README card command for a representative success. A request passes through validation, waiting for an idle engine instance, request resources, engine rendering and encoding. HTTP errors retain their status and complete body; renderer errors preserve their causes.
 
 - `401`: compare the client's token with the service configuration. Health remains public; omit real credentials from shared diagnostics.
 - `400` with `unknown engine`: the request reached renderer validation; select `blitz` or `chromium`.
