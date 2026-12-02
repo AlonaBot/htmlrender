@@ -15,7 +15,7 @@ description: 修改 htmlrender 文档、AGENTS、CLAUDE 或仓库技能时使用
 | 库与服务使用 | [README](../../../README.zh-CN.md)、[模板](../../../docs/templates.zh-CN.md)、[接入](../../../docs/alonabot.zh-CN.md) |
 | 容器与服务部署 | [部署](../../../docs/deployment.zh-CN.md) |
 | ABI 构建、依赖来源与重链接 | [原生构建](../../../native/README.zh-CN.md) |
-| 贡献与版本变化 | [贡献指南](../../../CONTRIBUTING.zh-CN.md)、[Changelog](../../../CHANGELOG.md) |
+| 贡献与版本变化 | [贡献指南](../../../CONTRIBUTING.zh-CN.md)、[更新日志](../../../changelog/README.zh-CN.md) |
 | 代理路由 | [AGENTS](../../../AGENTS.md)，CLAUDE 保持薄引用 |
 
 规则只维护一份权威，任务技能写执行步骤并引用它。技能名与目录一致，description 写实际触发条件；仓内链接使用干净检出可读取的相对路径。外部来源固定到已核对版本，仓内材料保持自包含。

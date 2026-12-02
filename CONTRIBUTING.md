@@ -4,7 +4,7 @@
 
 See the [development guide](docs/development.md) for setup, checks and diagnosis, the [coding standards](docs/coding-standards.md) for Go and comment rules, and the [architecture map](ARCHITECTURE.md) for package ownership. These routes adapt AlonaBot standards and checks to this rendering library.
 
-Read the current diff, callers and public contract before editing. Update both public translations and the Changelog when usage changes. Preserve native lockfiles, source notices and licenses. Obtain maintainer approval before adding dependencies.
+Read the current diff, callers and public contract before editing. Update both public translations and add an entry under `changelog/unreleased/` when usage changes. Preserve native lockfiles, source notices and licenses. Obtain maintainer approval before adding dependencies.
 
 Select `make vet`, `make lint`, `make test` and `make integration` for the affected behavior. Container changes require an image build and requests through both engines; prerequisites and exact commands live in the development guide.
 

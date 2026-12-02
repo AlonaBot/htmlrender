@@ -76,4 +76,4 @@ The `Rendering and integration` workflow checks repository file scope, Git white
 
 ## Deliver changes
 
-Start from current `origin/main` in an isolated worktree and preserve existing changes. Commit, push, merge, tag and publish within the user's explicit authorization. Deliver product changes with the affected public documentation, actual commands, platforms, results and acceptance-relevant gaps. Update both public translations and the Changelog when usage changes.
+Start from current `origin/main` in an isolated worktree and preserve existing changes. Commit, push, merge, tag and publish within the user's explicit authorization. Deliver product changes with the affected public documentation, actual commands, platforms, results and acceptance-relevant gaps. Update both public translations and add an entry under `changelog/unreleased/` when usage changes.

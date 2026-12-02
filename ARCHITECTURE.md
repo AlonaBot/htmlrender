@@ -55,4 +55,4 @@ Blitz 引擎通过 `internal/blitznative` 调用原生桥接。
 
 ## 修改与验收
 
-包移动同时更新调用方、构建、CI、文档和 Changelog。公开渲染与生命周期运行 `make test`、`make integration`；容器修改执行 Compose 构建和双引擎请求。具体成功与失败复现见[开发指南](docs/development.zh-CN.md)。
+包移动同时更新调用方、构建、CI、文档和更新日志。公开渲染与生命周期运行 `make test`、`make integration`；容器修改执行 Compose 构建和双引擎请求。具体成功与失败复现见[开发指南](docs/development.zh-CN.md)。

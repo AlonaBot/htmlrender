@@ -12,6 +12,6 @@
 | 用 Docker 或 Compose 启动服务 | [中文部署指南](deployment.zh-CN.md)、[English](deployment.md) |
 | 从 AlonaBot 业务插件直连渲染服务 | [中文接入指南](alonabot.zh-CN.md)、[English](alonabot.md) |
 | 更新 Rust 依赖或处理原生链接 | [中文原生构建](../native/README.zh-CN.md)、[English](../native/README.md) |
-| 提交贡献与查看兼容性变化 | [中文贡献指南](../CONTRIBUTING.zh-CN.md)、[English](../CONTRIBUTING.md)、[Changelog](../CHANGELOG.md) |
+| 提交贡献与查看兼容性变化 | [中文贡献指南](../CONTRIBUTING.zh-CN.md)、[English](../CONTRIBUTING.md)、[更新日志](../changelog/README.zh-CN.md) |
 
 设计理由、接口语义、失败诊断和信任边界分别由架构、README、开发及部署指南维护。工具与版本以 `go.mod`、`Cargo.lock`、命令帮助与 CI 为源；个人 ADR、spec、goal 与计划留在本机维护区。

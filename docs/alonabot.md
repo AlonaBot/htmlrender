@@ -20,7 +20,7 @@ Set `endpoint` and secret `token` on that plugin's configuration page and read t
 ## Call from your own plugin
 
 ```fish
-go get github.com/AlonaBot/htmlrender/client@main
+go get github.com/AlonaBot/htmlrender/client@latest
 ```
 
 ```go
