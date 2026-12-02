@@ -1,6 +1,6 @@
 # 构建 Blitz 桥接
 
-HTTP 客户端和 Chromium 后端使用普通 Go 构建流程。导入 `sdk/backend/blitz` 的程序显式链接 Rust 静态库。
+HTTP 客户端和 Chromium 引擎使用普通 Go 构建流程。导入 `engine/blitz` 的程序显式链接 Rust 静态库。
 
 ```fish
 make native

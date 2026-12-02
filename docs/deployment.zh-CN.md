@@ -15,7 +15,7 @@ curl --fail http://127.0.0.1:8999/healthz
 
 服务默认发布到宿主机 `127.0.0.1:8999`，配置 Token 后请求带上 `Authorization: Bearer <token>`。空 Token 保留本机免鉴权用法；共享访问时配置凭据及私网或 HTTPS 反向代理。
 
-Dockerfile 用项目指定的 Go/Rust 版本构建二进制，在运行镜像安装 Chromium 与中文字体，以 `htmlrender` 用户启动服务。命名卷 `htmlrender-data` 挂载到 `/var/lib/htmlrender`，其中 `runtime` 保存实例控制状态，`images` 保存 AstrBot JSON 引用对应的图片。
+Dockerfile 用项目指定的 Go/Rust 版本构建二进制，在运行镜像安装 Chromium 与中文字体，以 `htmlrender` 用户启动服务。命名卷 `htmlrender-data` 挂载到 `/var/lib/htmlrender`，其中 `runtime` 保存实例控制状态。
 
 ```fish
 docker compose logs htmlrender
@@ -33,18 +33,18 @@ docker run --rm --init -p 127.0.0.1:8999:8999 \
     -v htmlrender-data:/var/lib/htmlrender htmlrender:local
 ```
 
-镜像默认运行 `h2i serve`，监听容器内 `0.0.0.0:8999`，两个后端都可通过请求的 `engine` 选择。覆盖命令时保留需要的 `--runtime-dir`、`--data-dir` 和 `--chrome` 设置；命令参数见 `h2i help`。
+镜像默认运行 `h2i serve`，监听容器内 `0.0.0.0:8999`，两个引擎都可通过请求的 `engine` 选择。覆盖命令时保留需要的 `--runtime-dir` 和 `--chrome` 设置；命令参数见 `h2i help`。
 
 ## 请求与验证
 
 `POST /v1/render` 接收与 Go SDK 相同的请求字段，返回图片字节。图片、CSS、字体使用 `Assets` 随包传递，避免依赖调用方的本机目录。完整调用见 [README](../README.zh-CN.md)，容器内真实双引擎检查见[开发指南](development.zh-CN.md)。
 
-健康检查读取 `/healthz`，返回实例与引擎状态；任一引擎初始化失败或报告运行故障时返回 HTTP 503。Chromium 退出后，后续新请求重建浏览器；执行中失败的页面保留错误，恢复后健康检查返回 200。渲染失败时检查响应正文和服务日志。AstrBot 的 `json=true` 返回持久化图片引用，数据卷中的图片由部署者按实际保留策略清理。
+健康检查读取 `/healthz`，返回实例与引擎状态；任一引擎初始化失败或报告运行故障时返回 HTTP 503。Chromium 退出后，后续新请求重建浏览器；执行中失败的页面保留错误，恢复后健康检查返回 200。渲染失败时检查响应正文和服务日志。
 
 ## 运行边界
 
 默认 Docker 环境中的 Chromium 缺少可用进程沙箱。镜像内的专用启动脚本显式传入 `--no-sandbox`；外层容器、挂载和网络配置构成该镜像的运行隔离，接入的调用方须受信。
 
-Chromium 能执行提交页面的脚本；两个后端都能加载渲染账号可访问的资源。服务用于受信调用方，容器只挂载运行所需状态、字体和素材，网络访问按部署需要控制。各业务插件在自己的配置中将 Token 标记为 secret。
+Chromium 能执行提交页面的脚本；两个引擎都能加载渲染账号可访问的资源。服务用于受信调用方，容器只挂载运行所需状态、字体和素材，网络访问按部署需要控制。各业务插件在自己的配置中将 Token 标记为 secret。
 
-SDK 的客户端关闭不停止共享服务。CLI 收到 SIGTERM 后等待已进入的任务退出并关闭后端；Compose 使用 init 进程处理浏览器子进程。验证时使用独立项目与合成数据，完成后关闭测试实例。
+SDK 的客户端关闭不停止共享服务。CLI 收到 SIGTERM 后等待已进入的任务退出并关闭引擎；Compose 使用 init 进程处理浏览器子进程。验证时使用独立项目与合成数据，完成后关闭测试实例。

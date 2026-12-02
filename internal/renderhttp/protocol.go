@@ -6,16 +6,10 @@ const (
 	RenderPath = "/v1/render"
 	// HealthPath 返回服务及引擎状态。
 	HealthPath = "/healthz"
-	// AstrBotPath 标识 AstrBot 兼容接口的路径前缀。
-	AstrBotPath = "/text2img"
-	// GeneratePath 接收 AstrBot 图片生成请求。
-	GeneratePath = AstrBotPath + "/generate"
-	// ImagePath 指向持久化图片，后接图片 ID。
-	ImagePath = AstrBotPath + "/data/"
-	// ImageWidthHeader 返回图片的物理像素宽度。
-	ImageWidthHeader = "X-Image-Width"
-	// ImageHeightHeader 返回图片的物理像素高度。
-	ImageHeightHeader = "X-Image-Height"
+	// WidthHeader 返回图片的物理像素宽度。
+	WidthHeader = "X-Render-Width"
+	// HeightHeader 返回图片的物理像素高度。
+	HeightHeader = "X-Render-Height"
 	// EngineHeader 返回实际使用的渲染引擎。
 	EngineHeader = "X-Render-Engine"
 	// DurationHeader 返回服务测得的渲染耗时。

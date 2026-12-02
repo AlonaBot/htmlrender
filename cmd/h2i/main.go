@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"os/signal"
@@ -15,13 +16,14 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/AlonaBot/htmlrender"
+	"github.com/AlonaBot/htmlrender/client"
+	"github.com/AlonaBot/htmlrender/engine/blitz"
+	"github.com/AlonaBot/htmlrender/engine/chromium"
 	"github.com/AlonaBot/htmlrender/internal/local"
-	"github.com/AlonaBot/htmlrender/sdk/backend/blitz"
-	"github.com/AlonaBot/htmlrender/sdk/backend/chromium"
-	"github.com/AlonaBot/htmlrender/sdk/client"
-	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
-	"github.com/AlonaBot/htmlrender/sdk/httpapi"
+	"github.com/AlonaBot/htmlrender/server"
 )
 
 const (
@@ -43,19 +45,18 @@ func settings(fs *flag.FlagSet) *local.Config {
 	c := &local.Config{}
 	fs.StringVar(&c.RuntimeDirectory, "runtime-dir", "", "shared instance runtime directory")
 	fs.StringVar(&c.Listen, "listen", local.DefaultListenAddress, "HTTP listen address")
-	fs.StringVar(&c.DefaultEngine, "default-engine", htmlrender.Blitz, "default rendering engine")
+	fs.StringVar((*string)(&c.DefaultEngine), "default-engine", string(htmlrender.Blitz), "default rendering engine")
 	fs.IntVar(&c.Concurrency, "concurrency", 1, "parallel tasks per engine")
 	fs.StringVar(&c.ChromiumExecutable, "chrome", "", "Chrome/Chromium executable")
-	fs.StringVar(&c.ImageDirectory, "data-dir", "", "stored image directory for JSON responses")
 	fs.StringVar(&c.Token, "token", os.Getenv(local.TokenEnvironment), "Bearer token, defaults to HTMLRENDER_TOKEN")
 	fs.Lookup("token").DefValue = "" // 帮助文本省略环境变量中的凭据。
 	return c
 }
 
 func renderer(config local.Config) (*htmlrender.Renderer, error) {
-	return htmlrender.New(htmlrender.Config{DefaultEngine: config.DefaultEngine, Engines: map[string]htmlrender.EngineConfig{
-		htmlrender.Blitz:    {New: blitz.New, Concurrency: config.Concurrency},
-		htmlrender.Chromium: {New: chromium.Factory(config.ChromiumExecutable), Concurrency: config.Concurrency},
+	return htmlrender.New(htmlrender.Config{DefaultEngine: config.DefaultEngine, Engines: map[htmlrender.EngineName]htmlrender.EngineConfig{
+		htmlrender.Blitz:    {New: blitz.New(), Concurrency: config.Concurrency},
+		htmlrender.Chromium: {New: chromium.New(config.ChromiumExecutable), Concurrency: config.Concurrency},
 	}})
 }
 
@@ -131,12 +132,8 @@ func run(ctx context.Context, args []string) (returnErr error) {
 			if err := r.Warmup(""); err != nil {
 				return local.Application{}, errors.Join(err, r.Close())
 			}
-			dir := config.ImageDirectory
-			if dir == "" {
-				dir = filepath.Join(resolved.RuntimeDirectory, local.DefaultImageDirectoryName)
-			}
-			api := httpapi.New(r, httpapi.Config{ImageDirectory: dir, Token: config.Token})
-			return local.Application{Handler: api, Close: r.Close, Status: r.Status}, nil
+			handler := server.New(r, server.Config{Token: config.Token})
+			return local.Application{Handler: handler, Close: r.Close, Status: r.Status}, nil
 		}, readyWriter)
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
@@ -165,14 +162,18 @@ func render(ctx context.Context, args []string) (returnErr error) {
 	selector := fs.String("selector", "", "capture the first matching element, exclusive with clip")
 	assetsDir := fs.String("assets-dir", "", "bundled resource directory, exclusive with base-url")
 	baseURL := fs.String("base-url", "", "resource base URL, defaults to the input file directory")
-	resourceTimeout := fs.Int("resource-timeout-ms", htmlrender.DefaultResourceTimeoutMilliseconds, "resource load timeout in milliseconds")
+	resourceTimeout := fs.Int64("resource-timeout-ms", htmlrender.DefaultResourceTimeout.Milliseconds(), "resource load timeout in milliseconds")
 	if err := parseInterspersed(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 1 {
 		return errors.New("render accepts one input file or stdin (-)")
 	}
-	request := htmlrender.Request{HTML: *htmlInput, Markdown: *markdownInput, Engine: *engine, BaseURL: *baseURL, Options: htmlrender.Options{Width: *width, Height: *height, DeviceScaleFactor: *dpr, FullPage: fullPage, Format: *format, Quality: *quality, OmitBackground: *transparent, ResourceTimeoutMilliseconds: *resourceTimeout, Selector: *selector}}
+	// 超出 Duration 范围的毫秒数会在换算时溢出，先按引擎期限上限拒绝。
+	if *resourceTimeout < 1 || *resourceTimeout > math.MaxUint32 {
+		return errors.New("resource-timeout-ms must fit a positive uint32")
+	}
+	request := htmlrender.Request{HTML: *htmlInput, Markdown: *markdownInput, Engine: htmlrender.EngineName(*engine), BaseURL: *baseURL, Options: htmlrender.Options{ViewportWidth: *width, ViewportHeight: *height, DeviceScaleFactor: *dpr, ViewportOnly: !*fullPage, Format: htmlrender.Format(*format), JPEGQuality: *quality, Transparent: *transparent, ResourceTimeout: time.Duration(*resourceTimeout) * time.Millisecond, Selector: *selector}}
 	if *assetsDir != "" {
 		var err error
 		request.Assets, err = htmlrender.AssetsFromFS(os.DirFS(*assetsDir))
@@ -255,7 +256,7 @@ func render(ctx context.Context, args []string) (returnErr error) {
 		}
 		caller = r
 	} else {
-		c, err := client.New(client.Config{Endpoint: local.EndpointRoot(*endpoint), Token: config.Token})
+		c, err := client.New(client.Config{Endpoint: *endpoint, Token: config.Token})
 		if err != nil {
 			return err
 		}

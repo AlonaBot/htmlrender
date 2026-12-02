@@ -20,15 +20,15 @@ Set `endpoint` and secret `token` on that plugin's configuration page and read t
 ## Call from your own plugin
 
 ```fish
-go get github.com/AlonaBot/htmlrender/sdk/client@main
+go get github.com/AlonaBot/htmlrender/client@main
 ```
 
 ```go
 import (
     "github.com/AlonaBot/AlonaBot/sdk"
     "github.com/AlonaBot/AlonaBot/sdk/media"
-    "github.com/AlonaBot/htmlrender/sdk/client"
-    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
+    "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/client"
 )
 
 p.Command("card").Handle(func(c *sdk.CommandContext) error {
@@ -60,6 +60,6 @@ p.Command("card").Handle(func(c *sdk.CommandContext) error {
 
 `client.New` creates an HTTP client holding a snapshot of `endpoint` and `token`. The caller owns and closes it. This example reads the current configuration for each command; every render inherits the supplied context's deadline and cancellation.
 
-`sdk/client` supports builds with `CGO_ENABLED=0`. The rendering service owns Blitz, Chromium and fonts. The business plugin manages its own AlonaBot SDK version and media integration tests. This example uses the AlonaBot v0.5 command context; see the [plugin development guide](https://alonabot.github.io/docs/tutorial/project) for the current SDK conventions.
+`client` supports builds with `CGO_ENABLED=0`. The rendering service owns Blitz, Chromium and fonts. The business plugin manages its own AlonaBot SDK version and media integration tests. This example uses the AlonaBot v0.5 command context; see the [plugin development guide](https://alonabot.github.io/docs/tutorial/project) for the current SDK conventions.
 
 Run Core and image-delivery integration tests in the business plugin's repository, using the same rendering endpoint configuration. See [plugin testing](https://alonabot.github.io/docs/tutorial/testing).

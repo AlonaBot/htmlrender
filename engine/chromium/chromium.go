@@ -17,9 +17,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 
-	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
+	"github.com/AlonaBot/htmlrender"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/fetch"
@@ -29,8 +28,8 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// Backend 持有共享浏览器；每次 Render 创建独立页面上下文。
-type Backend struct {
+// Engine 持有共享浏览器；每次 Render 创建独立页面上下文。
+type Engine struct {
 	mutex           sync.Mutex // 保护共享浏览器的替换、状态读取与关闭。
 	executable      string
 	closed          bool
@@ -41,27 +40,28 @@ type Backend struct {
 	closeError      error
 }
 
-// Factory 使多个并行任务槽共享同一个 browser；每个任务仍使用独立页面。
-func Factory(executable string) func() (htmlrender.Backend, error) {
+// New 返回登记到 [htmlrender.EngineConfig] 的构造函数。首次调用启动浏览器，
+// 同一构造函数创建的并发实例共享该浏览器，每个任务仍使用独立页面；
+// executable 为空时由 chromedp 查找浏览器程序。
+func New(executable string) func() (htmlrender.Engine, error) {
 	var once sync.Once
-	var backend htmlrender.Backend
+	var engine *Engine
 	var err error
-	return func() (htmlrender.Backend, error) {
-		once.Do(func() { backend, err = New(executable) })
-		return backend, err
+	return func() (htmlrender.Engine, error) {
+		once.Do(func() {
+			engine = &Engine{executable: executable}
+			if err = engine.start(); err != nil {
+				engine = nil
+			}
+		})
+		if err != nil {
+			return nil, err
+		}
+		return engine, nil
 	}
 }
 
-// New 启动浏览器；executable 为空时由 chromedp 查找浏览器程序。
-func New(executable string) (htmlrender.Backend, error) {
-	b := &Backend{executable: executable}
-	if err := b.start(); err != nil {
-		return nil, err
-	}
-	return b, nil
-}
-
-func (b *Backend) start() error {
+func (b *Engine) start() error {
 	options := append([]chromedp.ExecAllocatorOption{}, chromedp.DefaultExecAllocatorOptions[:]...)
 	if b.executable != "" {
 		options = append(options, chromedp.ExecPath(b.executable))
@@ -77,7 +77,7 @@ func (b *Backend) start() error {
 	return nil
 }
 
-func (b *Backend) browserError() error {
+func (b *Engine) browserError() error {
 	if err := b.context.Err(); err != nil {
 		return fmt.Errorf("browser stopped: %w", err)
 	}
@@ -90,7 +90,7 @@ func (b *Backend) browserError() error {
 }
 
 // Err 返回共享浏览器当前的退出或连接错误，供运行状态检查使用。
-func (b *Backend) Err() error {
+func (b *Engine) Err() error {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 	if b.closed {
@@ -99,7 +99,7 @@ func (b *Backend) Err() error {
 	return b.browserError()
 }
 
-func (b *Backend) browserContext() (context.Context, error) {
+func (b *Engine) browserContext() (context.Context, error) {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 	if b.closed {
@@ -145,7 +145,7 @@ func withBase(markup, base string) string {
 
 // Render 等待页面、字体与图片就绪，返回整页、viewport 或指定元素的截图。
 // 浏览器已退出时为本次新请求重建；执行中的请求失败后保留错误，不重复执行页面。
-func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Image, error) {
+func (b *Engine) Render(ctx context.Context, content htmlrender.Page) (image.Image, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -157,8 +157,8 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 	documentURL := url.URL{Scheme: "http", Host: "127.0.0.1", Path: "/__htmlrender__/" + rand.Text() + ".html"}
 	fileSource := false
 	navigationURL := documentURL.String()
-	if doc.BaseURL != "" {
-		base, err := url.Parse(doc.BaseURL)
+	if content.BaseURL != "" {
+		base, err := url.Parse(content.BaseURL)
 		if err != nil {
 			return nil, err
 		}
@@ -177,7 +177,7 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 	defer cancel()
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
-	loading, endLoading := context.WithTimeout(tab, time.Duration(doc.Options.ResourceTimeoutMilliseconds)*time.Millisecond)
+	loading, endLoading := context.WithTimeout(tab, content.Options.ResourceTimeout)
 	defer endLoading()
 	var mutex sync.Mutex
 	var failures []string
@@ -198,7 +198,7 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 		case *fetch.EventRequestPaused:
 			// CDP 事件回调运行在消息循环内；命令必须由另一个 goroutine 发出。
 			go func() {
-				_, err := cdp.Call(loading, chromedp.FromContext(loading).Target, fetch.FulfillRequest, fetch.FulfillRequestParams{RequestID: event.RequestID, ResponseCode: http.StatusOK, ResponseHeaders: []*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html; charset=utf-8"}}, Body: []byte(withBase(doc.HTML, doc.BaseURL))})
+				_, err := cdp.Call(loading, chromedp.FromContext(loading).Target, fetch.FulfillRequest, fetch.FulfillRequestParams{RequestID: event.RequestID, ResponseCode: http.StatusOK, ResponseHeaders: []*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html; charset=utf-8"}}, Body: []byte(withBase(content.HTML, content.BaseURL))})
 				if err != nil {
 					mutex.Lock()
 					failures = append(failures, "provide HTML document: "+err.Error())
@@ -246,7 +246,7 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 		return nil, err
 	}
 	if err := chromedp.Do(loading,
-		chromedp.EmulateViewport(int64(doc.Options.Width), int64(doc.Options.Height), chromedp.EmulateScale(doc.Options.DeviceScaleFactor)),
+		chromedp.EmulateViewport(int64(content.Options.ViewportWidth), int64(content.Options.ViewportHeight), chromedp.EmulateScale(content.Options.DeviceScaleFactor)),
 		chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
 			_, err := cdp.Call(ctx, target, network.Enable, network.EnableParams{})
 			if err != nil {
@@ -259,7 +259,7 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 					return err
 				}
 			}
-			if doc.Options.OmitBackground {
+			if content.Options.Transparent {
 				command := cdp.Command[backgroundParams, cdp.Empty]{Method: emulation.CommandSetDefaultBackgroundColorOverride}
 				_, err = cdp.Call(ctx, target, command, backgroundParams{})
 			}
@@ -279,19 +279,19 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 				if err != nil {
 					return err
 				}
-				_, err = cdp.Call(ctx, target, page.SetDocumentContent, page.SetDocumentContentParams{FrameID: tree.FrameTree.Frame.ID, HTML: withBase(doc.HTML, doc.BaseURL)})
+				_, err = cdp.Call(ctx, target, page.SetDocumentContent, page.SetDocumentContentParams{FrameID: tree.FrameTree.Frame.ID, HTML: withBase(content.HTML, content.BaseURL)})
 				return err
 			})))
 		if err != nil {
 			return nil, errors.Join(err, resourceError())
 		}
 	}
-	if doc.Options.Selector != "" {
-		if _, err := chromedp.Run(loading, chromedp.WaitReady(chromedp.CSS(doc.Options.Selector))); err != nil {
+	if content.Options.Selector != "" {
+		if _, err := chromedp.Run(loading, chromedp.WaitReady(chromedp.CSS(content.Options.Selector))); err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, &htmlrender.InputError{Cause: fmt.Errorf("selector %q: %w", doc.Options.Selector, err)}
+			return nil, &htmlrender.InputError{Cause: fmt.Errorf("selector %q: %w", content.Options.Selector, err)}
 		}
 	}
 	_, err = chromedp.Run(loading, chromedp.Evaluate[bool](`(async () => {
@@ -310,8 +310,8 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 	}
 	// 3. 资源就绪后按请求区域截图，由共享渲染层统一编码输出。
 	var data []byte
-	if doc.Options.Selector != "" {
-		selector, err := json.Marshal(doc.Options.Selector)
+	if content.Options.Selector != "" {
+		selector, err := json.Marshal(content.Options.Selector)
 		if err != nil {
 			return nil, err
 		}
@@ -322,12 +322,12 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 		if err != nil {
 			return nil, err
 		}
-		dpr := doc.Options.DeviceScaleFactor
+		dpr := content.Options.DeviceScaleFactor
 		x, y := math.Round(bounds.X*dpr), math.Round(bounds.Y*dpr)
 		width := math.Round((bounds.X+bounds.Width)*dpr) - x
 		height := math.Round((bounds.Y+bounds.Height)*dpr) - y
 		if bounds.X < 0 || bounds.Y < 0 || width <= 0 || height <= 0 {
-			return nil, &htmlrender.InputError{Cause: fmt.Errorf("selector %q has no screenshot area in the document", doc.Options.Selector)}
+			return nil, &htmlrender.InputError{Cause: fmt.Errorf("selector %q has no screenshot area in the document", content.Options.Selector)}
 		}
 		data, err = chromedp.Run(tab, chromedp.Action[[]byte](func(ctx context.Context, target *chromedp.Target) ([]byte, error) {
 			capture, err := cdp.Call(ctx, target, page.CaptureScreenshot, page.CaptureScreenshotParams{
@@ -342,7 +342,7 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 		if err != nil {
 			return nil, err
 		}
-	} else if doc.Options.FullPage == nil || *doc.Options.FullPage {
+	} else if !content.Options.ViewportOnly {
 		data, err = chromedp.Run(tab, chromedp.FullScreenshot(maximumScreenshotQuality))
 	} else {
 		data, err = chromedp.Run(tab, chromedp.CaptureScreenshot())
@@ -354,7 +354,7 @@ func (b *Backend) Render(ctx context.Context, doc htmlrender.Document) (image.Im
 }
 
 // Close 关闭共享浏览器，并保留第一次关闭的结果。
-func (b *Backend) Close() error {
+func (b *Engine) Close() error {
 	b.closeOnce.Do(func() {
 		b.mutex.Lock()
 		defer b.mutex.Unlock()

@@ -17,14 +17,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/AlonaBot/htmlrender"
+	"github.com/AlonaBot/htmlrender/client"
 	"github.com/AlonaBot/htmlrender/internal/renderhttp"
-	"github.com/AlonaBot/htmlrender/sdk/client"
-	"github.com/AlonaBot/htmlrender/sdk/htmlrender"
 )
 
 // DefaultListenAddress 指定本机渲染服务的默认回环地址。
@@ -32,9 +31,6 @@ const DefaultListenAddress = "127.0.0.1:8999"
 
 // TokenEnvironment 指定 CLI 与子进程读取渲染凭据的环境变量名。
 const TokenEnvironment = "HTMLRENDER_TOKEN"
-
-// DefaultImageDirectoryName 指定实例运行目录内的默认图片目录。
-const DefaultImageDirectoryName = "images"
 
 const (
 	shutdownPath        = "/shutdown"
@@ -54,14 +50,13 @@ var ErrAlreadyRunning = errors.New("htmlrender instance is already running")
 
 // Config 指定实例运行位置与引擎设置；Token 只进入请求及子进程环境。
 type Config struct {
-	RuntimeDirectory   string `json:"runtime_dir"`
-	Listen             string `json:"listen"`
-	DefaultEngine      string `json:"default_engine"`
-	Concurrency        int    `json:"concurrency"`
-	ChromiumExecutable string `json:"chrome_path,omitempty"`
-	ImageDirectory     string `json:"data_dir,omitempty"`
-	Binary             string `json:"-"` // 启动新实例的程序，省略时从 PATH 查找 h2i。
-	Token              string `json:"-"` // 仅传给客户端和子进程环境，健康响应省略。
+	RuntimeDirectory   string                `json:"runtime_dir"`
+	Listen             string                `json:"listen"`
+	DefaultEngine      htmlrender.EngineName `json:"default_engine"`
+	Concurrency        int                   `json:"concurrency"`
+	ChromiumExecutable string                `json:"chrome_path,omitempty"`
+	Binary             string                `json:"-"` // 启动新实例的程序，省略时从 PATH 查找 h2i。
+	Token              string                `json:"-"` // 仅传给客户端和子进程环境，健康响应省略。
 }
 
 // Defaults 补齐本机实例设置，并将 RuntimeDirectory 解析为绝对路径。
@@ -71,7 +66,7 @@ func (c Config) Defaults() (Config, error) {
 		if err != nil {
 			return c, err
 		}
-		// 保留已有实例和图片的位置，产品命名调整不搬迁运行状态。
+		// 保留已有实例的位置，产品命名调整不搬迁运行状态。
 		c.RuntimeDirectory = filepath.Join(cache, legacyRuntimeName, defaultInstanceName)
 	}
 	abs, err := filepath.Abs(c.RuntimeDirectory)
@@ -96,20 +91,20 @@ func (c Config) Defaults() (Config, error) {
 
 // Health 描述当前实例的身份、公开地址和引擎状态。
 type Health struct {
-	Version    string                             `json:"version"`
-	InstanceID string                             `json:"instance_id"`
-	ProcessID  int                                `json:"pid"`
-	Endpoint   string                             `json:"endpoint"`
-	Config     Config                             `json:"config"`
-	Engines    map[string]htmlrender.EngineStatus `json:"engines"`
-	Error      string                             `json:"error,omitempty"`
+	Version    string                                            `json:"version"`
+	InstanceID string                                            `json:"instance_id"`
+	ProcessID  int                                               `json:"pid"`
+	Endpoint   string                                            `json:"endpoint"`
+	Config     Config                                            `json:"config"`
+	Engines    map[htmlrender.EngineName]htmlrender.EngineStatus `json:"engines"`
+	Error      string                                            `json:"error,omitempty"`
 }
 
 // Application 将渲染 Handler、状态与关闭动作交给实例运行器持有。
 type Application struct {
 	Handler http.Handler
 	Close   func() error
-	Status  func() map[string]htmlrender.EngineStatus
+	Status  func() map[htmlrender.EngineName]htmlrender.EngineStatus
 }
 
 func controlClient(dir string) *http.Client {
@@ -209,12 +204,9 @@ func EnsureLocal(ctx context.Context, config Config) (connection *client.Client,
 			returnErr = errors.Join(returnErr, err)
 		}
 	}()
-	args := []string{"serve", "--runtime-dir", config.RuntimeDirectory, "--listen", config.Listen, "--default-engine", config.DefaultEngine, "--concurrency", fmt.Sprint(config.Concurrency), "--ready-fd", fmt.Sprint(readinessDescriptor)}
+	args := []string{"serve", "--runtime-dir", config.RuntimeDirectory, "--listen", config.Listen, "--default-engine", string(config.DefaultEngine), "--concurrency", fmt.Sprint(config.Concurrency), "--ready-fd", fmt.Sprint(readinessDescriptor)}
 	if config.ChromiumExecutable != "" {
 		args = append(args, "--chrome", config.ChromiumExecutable)
-	}
-	if config.ImageDirectory != "" {
-		args = append(args, "--data-dir", config.ImageDirectory)
 	}
 	command := exec.Command(binary, args...)
 	command.Env = append(os.Environ(), TokenEnvironment+"="+config.Token)
@@ -440,9 +432,4 @@ func pause(ctx context.Context) error {
 	case <-timer.C:
 		return nil
 	}
-}
-
-// EndpointRoot 将 AstrBot 常用的 /text2img endpoint 转成通用 API 根地址。
-func EndpointRoot(endpoint string) string {
-	return strings.TrimSuffix(strings.TrimRight(endpoint, "/"), renderhttp.AstrBotPath)
 }

@@ -23,8 +23,8 @@ th,td { border: 1px solid #cbd4cb; padding: 10px 14px; text-align: left; }
 th { background: #e3e9df; } img { max-width: 100%; } a { color: #236e5e; }
 `
 
-// MarkdownHTML 生成两种引擎共用的静态文档，允许调用方提供内嵌 HTML。
-func MarkdownHTML(source string) (string, error) {
+// MarkdownToHTML 生成两种引擎共用的静态文档，允许调用方提供内嵌 HTML。
+func MarkdownToHTML(source string) (string, error) {
 	parser := parser.New(parser.WithExtensions(extension.NewGFMParser()))
 	renderer := html.New(html.WithUnsafe(), html.WithExtensions(extension.NewGFMHTMLRenderer()))
 	var body bytes.Buffer

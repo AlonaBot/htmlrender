@@ -9,17 +9,26 @@
 ## 风格与命名
 
 - Go 遵循 Google [Style Guide](https://google.github.io/styleguide/go/)、[Style Decisions](https://google.github.io/styleguide/go/decisions) 和 [Best Practices](https://google.github.io/styleguide/go/best-practices)，使用项目声明的 Go 版本与 `gofmt`。代码让只有 Go 基础的工程师也能读懂。
-- 产品与主库包称为 `htmlrender`，命令称为 `h2i`。`Renderer`、`Backend`、`Request`、`Result`、`Document`、`EngineStatus` 沿用其接口含义；新概念先确定角色，再命名。
+- 产品与主库包称为 `htmlrender`，命令称为 `h2i`。新概念先确定角色，再命名。
+- 领域术语只用下列名字，代码、注释与文档保持一致：
+  - **Engine**：完成 HTML 布局并返回图像的渲染实现（Blitz、Chromium）；Go 接口为 `Engine`。避免：Backend、后端。
+  - **EngineName**：调用方选择、Renderer 登记引擎时使用的名字，如 `htmlrender.Blitz`。避免：裸 `string` 引擎名。
+  - **Renderer**：登记引擎、调度请求并统一裁剪编码的共享入口。
+  - **Request**：调用方提交的 HTML 或 Markdown、资源与 `Options`；**Result**：编码后的图片字节、物理像素尺寸与实际引擎。
+  - **Page**：Renderer 完成 Markdown 转换、默认值补齐与校验后交给 Engine 的输入。避免：Document。
+  - **Concurrency**：一个引擎可并行执行的渲染数，也是 Renderer 为它创建的引擎实例数。避免：Worker、slot、任务槽。
+  - **Assets**：随请求传递、按相对路径加载的字体、CSS 与图片。
+  - **Viewport**：以 CSS 像素表示的页面布局区域；输出图片尺寸为物理像素，二者不共用字段名。
 - 名字表达实际职责，避免 `Kind`、万能区分字段 `Type`、`Info`、`Data`、`Item`、`Object`、`Manager`、`Helper`、`Util`、`Common`、`Misc`、`Impl`。包名使用简短小写名词。
 - 字段、导出符号与大作用域变量写完整单词，例如 `ImageBytes`、`DeviceScaleFactor`、`RuntimeDirectory`；`ID`、`URL`、`HTTP` 等首字母缩写保持全大写。几行内的局部变量可以使用 `ctx`、`err`、`ok`、`i`、`req` 等 Go 惯例短名，方法接收者保持简短一致。
-- 第三方 API、HTTP JSON 字段、C ABI 名字与布局遵循各自契约。Go 专用命名和包文档规则应用于 Go；原生桥接与脚本遵循本页的通用错误、注释和所有权规则。
+- 第三方 API、C ABI 名字与布局遵循各自契约。HTTP JSON 字段使用对应 Go 字段名的 snake case，必要时追加单位后缀，如 `resource_timeout_ms`。Go 专用命名和包文档规则应用于 Go；原生桥接与脚本遵循本页的通用错误、注释和所有权规则。
 
 ## 职责与依赖
 
 - 类型、方法、校验与专属常量跟随同一语义所有者；按资源、Markdown、渲染、编码等实际操作组织文件。包依赖遵循架构地图。
-- 连接、mutex、channel、任务槽和生命周期状态由实现持有。文件拆分以操作、状态归属和调用者使用方式为依据。
+- 连接、mutex、channel、引擎实例和生命周期状态由实现持有。文件拆分以操作、状态归属和调用者使用方式为依据。
 - 优先标准库、已有具体类型与真实消费边界的小接口。新增依赖先说明必要性与替代方案，取得维护者明确同意。
-- 根目录维护工程与部署入口；Go 实现位于 `sdk`、`internal`、`cmd`、`tests` 或 `scripts`。`cmd/h2i` 负责参数、输入输出与装配，渲染和服务状态归各自实现。
+- 根目录维护工程与部署入口及主库包 `htmlrender`；其他 Go 实现位于 `client`、`server`、`engine`、`internal`、`cmd`、`tests` 或 `scripts`。`cmd/h2i` 负责参数、输入输出与装配，渲染和服务状态归各自实现。
 
 ## 校验、错误与资源
 

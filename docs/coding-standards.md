@@ -9,17 +9,26 @@ The common rules come from [AlonaBot e40045a](https://github.com/AlonaBot/AlonaB
 ## Style and naming
 
 - Follow the Google Go [Style Guide](https://google.github.io/styleguide/go/), [Style Decisions](https://google.github.io/styleguide/go/decisions) and [Best Practices](https://google.github.io/styleguide/go/best-practices). Use the declared Go toolchain and `gofmt`. Write code readable by engineers with basic Go knowledge.
-- Call the product and main package `htmlrender`, and the command `h2i`. Keep `Renderer`, `Backend`, `Request`, `Result`, `Document` and `EngineStatus` consistent with their API meaning. Define a new concept's role before naming it.
+- Call the product and main package `htmlrender`, and the command `h2i`. Define a new concept's role before naming it.
+- Use only the following domain terms, consistently across code, comments and documentation:
+  - **Engine**: a rendering implementation that lays out HTML and returns an image (Blitz, Chromium); the Go interface is `Engine`. Avoid: backend.
+  - **EngineName**: the name callers select and the Renderer registers, such as `htmlrender.Blitz`. Avoid: bare `string` engine names.
+  - **Renderer**: the shared entry point that registers engines, schedules requests and crops and encodes uniformly.
+  - **Request**: the caller's HTML or Markdown, assets and `Options`; **Result**: the encoded image bytes, physical pixel size and actual engine.
+  - **Page**: the engine input after the Renderer converts Markdown, fills defaults and validates. Avoid: document.
+  - **Concurrency**: how many renders one engine may run in parallel, and how many engine instances the Renderer creates for it. Avoid: worker, slot.
+  - **Assets**: fonts, CSS and images sent with a request and loaded by relative path.
+  - **Viewport**: the page layout area in CSS pixels; output images use physical pixels, and the two never share a field name.
 - Use concrete role names. Avoid `Kind`, generic discriminator `Type`, `Info`, `Data`, `Item`, `Object`, `Manager`, `Helper`, `Util`, `Common`, `Misc` and `Impl`. Use short lowercase nouns for packages.
 - Spell out fields, exported identifiers and names with large scopes, such as `ImageBytes`, `DeviceScaleFactor` and `RuntimeDirectory`. Keep initialisms such as `ID`, `URL` and `HTTP` uppercase. Short-lived locals may use Go conventions such as `ctx`, `err`, `ok`, `i` and `req`; keep receivers short and consistent.
-- Third-party APIs, HTTP JSON fields and C ABI names/layout follow their own contracts. Go-specific naming and package documentation apply to Go; the bridge and scripts follow the common error, comment and ownership rules here.
+- Third-party APIs and C ABI names/layout follow their own contracts. HTTP JSON fields use the snake case of their Go field names, with a unit suffix where needed, such as `resource_timeout_ms`. Go-specific naming and package documentation apply to Go; the bridge and scripts follow the common error, comment and ownership rules here.
 
 ## Ownership and dependencies
 
 - Keep types, methods, validation and dedicated constants with their semantic owner. Organize files by operations such as resources, Markdown, rendering and encoding. Follow the architecture's dependency directions.
-- Implementations own connections, mutexes, channels, slots and lifecycle state. Split files according to operations, ownership and how callers use the code.
+- Implementations own connections, mutexes, channels, engine instances and lifecycle state. Split files according to operations, ownership and how callers use the code.
 - Prefer the standard library, existing concrete types and small interfaces at real consumer boundaries. Explain the need and alternatives and obtain maintainer approval before adding dependencies.
-- Keep engineering and deployment entry points at the root; Go implementations live under `sdk`, `internal`, `cmd`, `tests` or `scripts`. `cmd/h2i` parses arguments, handles input/output and assembles dependencies; implementations own rendering and service state.
+- Keep engineering and deployment entry points and the main `htmlrender` package at the root; other Go implementations live under `client`, `server`, `engine`, `internal`, `cmd`, `tests` or `scripts`. `cmd/h2i` parses arguments, handles input/output and assembles dependencies; implementations own rendering and service state.
 
 ## Validation, errors and resources
 

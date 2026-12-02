@@ -1,6 +1,6 @@
 # Build the Blitz bridge
 
-The HTTP client and Chromium backend build with ordinary Go tooling. Applications importing `sdk/backend/blitz` link the Rust static archive explicitly.
+The HTTP client and Chromium engine build with ordinary Go tooling. Applications importing `engine/blitz` link the Rust static archive explicitly.
 
 ```fish
 make native

@@ -6,27 +6,27 @@ Render HTML and Markdown cards into images from Go. Use an embedded renderer, a 
 
 | Use case | Entry point |
 | --- | --- |
-| Small server or several bots sharing a renderer | `sdk/client` → a service you operate |
-| Rendering inside a Go application | `htmlrender.New` with the required backends |
+| Small server or several bots sharing a renderer | `client` → a service you operate |
+| Rendering inside a Go application | `htmlrender.New` with the required engines |
 | Shell commands and a persistent local service | `cmd/h2i` |
-| AlonaBot plugins calling a rendering service | `sdk/client` with the plugin's endpoint and token |
+| AlonaBot plugins calling a rendering service | `client` with the plugin's endpoint and token |
 
-The main Go package is `htmlrender`, imported from `github.com/AlonaBot/htmlrender/sdk/htmlrender`. The module remains `github.com/AlonaBot/htmlrender`; the CLI executable is `h2i`.
+The main Go package `htmlrender` is the module root, `github.com/AlonaBot/htmlrender`; the CLI executable is `h2i`.
 
-Public extension packages live under `sdk`, CLI process management and native bindings under `internal`, and integration tests and their resources under `tests`. All Go packages share the root `go.mod`. All public imports use `github.com/AlonaBot/htmlrender/sdk/...`; the repository root contains engineering and deployment files.
+Public packages are the root package, `client`, `server`, `engine/blitz` and `engine/chromium`. CLI process management and native bindings live under `internal`, and integration tests and their resources under `tests`. All Go packages share the root `go.mod`.
 
 For a ready-to-run shared service, use the [Docker and Compose guide](docs/deployment.md). For repository work, read [development](docs/development.md), [contributing](CONTRIBUTING.md) and the [Changelog](CHANGELOG.md).
 
 ## Call a remote service
 
 ```fish
-go get github.com/AlonaBot/htmlrender/sdk/htmlrender@main
+go get github.com/AlonaBot/htmlrender@main
 ```
 
 ```go
 import (
-    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
-    "github.com/AlonaBot/htmlrender/sdk/client"
+    "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/client"
 )
 
 c, err := client.New(client.Config{
@@ -41,7 +41,7 @@ defer c.Close()
 result, err := c.Render(ctx, htmlrender.Request{
     HTML: `<article id="card" style="width:600px;padding:24px"><h1>Hello, world</h1></article>`,
     Engine: htmlrender.Chromium,
-    Options: htmlrender.Options{Width: 800, Selector: "#card"},
+    Options: htmlrender.Options{ViewportWidth: 800, Selector: "#card"},
 })
 // result.ImageBytes contains the image bytes; result.Width/Height are physical pixels.
 ```
@@ -52,14 +52,14 @@ The client builds with `CGO_ENABLED=0`. Chrome and the Blitz native library run 
 
 ```go
 import (
-    "github.com/AlonaBot/htmlrender/sdk/htmlrender"
-    "github.com/AlonaBot/htmlrender/sdk/backend/chromium"
+    "github.com/AlonaBot/htmlrender"
+    "github.com/AlonaBot/htmlrender/engine/chromium"
 )
 
 renderer, err := htmlrender.New(htmlrender.Config{
     DefaultEngine: htmlrender.Chromium,
-    Engines: map[string]htmlrender.EngineConfig{
-        htmlrender.Chromium: {New: chromium.Factory(""), Concurrency: 2},
+    Engines: map[htmlrender.EngineName]htmlrender.EngineConfig{
+        htmlrender.Chromium: {New: chromium.New(""), Concurrency: 2},
     },
 })
 if err != nil {
@@ -70,9 +70,9 @@ defer renderer.Close()
 result, err := renderer.Render(ctx, htmlrender.Request{Markdown: "# A card from Go"})
 ```
 
-Pass the same renderer to callers in the process. Chromium shares one browser across task slots and creates an independent browser context for each request. Blitz creates one native context per task slot. Engines initialize on first use; `Warmup(engine)` initializes one early. `Close` waits for admitted tasks and closes initialized backends.
+Pass the same renderer to callers in the process. `Concurrency` sets how many renders an engine runs in parallel. Chromium shares one browser across them and creates an independent browser context for each request; Blitz creates one native context for each. Engines initialize on first use; `Warmup(engine)` initializes one early. `Close` waits for admitted tasks and closes initialized engines.
 
-To use Blitz, import `github.com/AlonaBot/htmlrender/sdk/backend/blitz`, register `htmlrender.Blitz: {New: blitz.New}`, and follow the [native linking instructions](native/README.md). An empty default engine selects Blitz; an omitted request engine uses the configured default. Engine failures preserve their cause.
+To use Blitz, import `github.com/AlonaBot/htmlrender/engine/blitz`, register `htmlrender.Blitz: {New: blitz.New()}`, and follow the [native linking instructions](native/README.md). An empty default engine selects Blitz; an omitted request engine uses the configured default. Engine failures preserve their cause.
 
 ## Send fonts and images with the card
 
@@ -85,7 +85,7 @@ result, err := c.Render(ctx, htmlrender.Request{
     HTML: `<link rel="stylesheet" href="styles/card.css"><article id="card">Hello</article>`,
     Assets: assets,
     Engine: htmlrender.Chromium,
-    Options: htmlrender.Options{Selector: "#card", OmitBackground: true},
+    Options: htmlrender.Options{Selector: "#card", Transparent: true},
 })
 ```
 
@@ -127,8 +127,7 @@ Other render flags include `--width`, `--height`, `--dpr`, `--clip x,y,width,hei
 ```fish
 set -x HTMLRENDER_TOKEN 'a-secret-you-manage'
 ./bin/h2i serve --listen 127.0.0.1:8999 \
-    --runtime-dir /var/lib/htmlrender/runtime \
-    --data-dir /var/lib/htmlrender/images
+    --runtime-dir /var/lib/htmlrender/runtime
 ```
 
 Place an HTTPS reverse proxy in front of the loopback listener, or expose it on a private network. Configure clients with that URL and token. An empty token enables unauthenticated operation for the existing local workflow.
@@ -137,16 +136,16 @@ Run the renderer as a dedicated user in an isolated container or VM, with only t
 
 | HTTP route | Behavior |
 | --- | --- |
-| `POST /v1/render` | JSON request → image bytes plus `X-Image-Width`, `X-Image-Height`, `X-Render-Engine`, `X-Render-Duration` |
-| `POST /text2img/generate` | AstrBot-style input; image bytes, or a stored reference with `json=true` |
-| `GET /text2img/data/<id>.png` | Read a stored image; also supports `.jpeg` |
+| `POST /v1/render` | JSON request → image bytes plus `X-Render-Width`, `X-Render-Height`, `X-Render-Engine`, `X-Render-Duration` |
 | `GET /healthz` | Engine/runtime status; token omitted |
 
-With a configured token, rendering and stored-image reads require `Authorization: Bearer <token>`. The health endpoint remains public. AstrBot references retain `{"code":0,"message":"success","data":{"id":"data/<id>.png"}}`; images remain until explicitly cleaned. Errors retain their complete message.
+The request body is the JSON form of `htmlrender.Request`; option fields use the Go field names in snake case, such as `viewport_width`, `viewport_only`, `format`, `jpeg_quality` and `transparent`, and `resource_timeout_ms` carries `ResourceTimeout` in whole milliseconds. Unknown fields are rejected.
 
-When embedding the HTTP handler, `httpapi.Config.ImageDirectory` is optional for image responses. AstrBot `json=true` requires it and creates the directory on first use.
+With a configured token, rendering requires `Authorization: Bearer <token>`. The health endpoint remains public. Failures return `{"error":"<complete message>"}` with HTTP 400 for caller-correctable input and 500 otherwise.
 
-Queued requests respond to context cancellation. Chromium cancels the request's browser context. An in-progress Blitz native call completes before its slot is released and cancellation is reported. Closing a client releases its idle connections and leaves the service running.
+Embed the HTTP API in another server with `server.New(renderer, server.Config{Token: token})`, which returns an `http.Handler`.
+
+Queued requests respond to context cancellation. Chromium cancels the request's browser context. An in-progress Blitz native call completes before its engine instance is released and cancellation is reported. Closing a client releases its idle connections and leaves the service running.
 
 ## Local resource sample
 
@@ -157,7 +156,7 @@ Measured on 2026-11-29, macOS arm64, release build, a 640×460 card at DPR 1 ove
 | blitz | 1736.1 | 73.2 | 26.8 | 55.2 |
 | chromium | 587.2 | 266.9 | 183.9 | 873.1 |
 
-After fixing macOS native autorelease accumulation on 2026-11-30, 1100 consecutive Blitz HTTP renders of the same bundled card used 57.9 MiB RSS at request 100 and 60.2 MiB at request 1100, with four concurrent clients and one engine slot. The sample includes bundled fonts, CSS and images.
+After fixing macOS native autorelease accumulation on 2026-11-30, 1100 consecutive Blitz HTTP renders of the same bundled card used 57.9 MiB RSS at request 100 and 60.2 MiB at request 1100, with four concurrent clients and engine concurrency 1. The sample includes bundled fonts, CSS and images.
 
 ## Verify the implementation
 

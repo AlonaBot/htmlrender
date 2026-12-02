@@ -25,7 +25,7 @@ make build
 | 引擎、资源、HTTP、取消或生命周期 | `make integration`，真实本地／HTTP × 两引擎，相关路径启用 race |
 | 容器与部署 | Compose 构建并启动隔离项目，执行下面的容器检查，再关闭该项目 |
 
-`make test` 的普通协议测试使用合成像素；`make integration` 生成真实图片。设置 `HTMLRENDER_OUTPUT_DIR` 可将真实渲染图片保存到指定目录；测试读取 `CHROME_BIN` 选择浏览器。`sdk/client`、`sdk/htmlrender` 和 Chromium 后端支持 `CGO_ENABLED=0`，Blitz 按原生指南显式链接静态库。
+`make test` 的普通协议测试使用合成像素；`make integration` 生成真实图片。设置 `HTMLRENDER_OUTPUT_DIR` 可将真实渲染图片保存到指定目录；测试读取 `CHROME_BIN` 选择浏览器。根包、`client`、`server` 和 `engine/chromium` 支持 `CGO_ENABLED=0`，Blitz 按原生指南显式链接静态库。
 
 ```fish
 set -x HTMLRENDER_OUTPUT_DIR "$PWD/tmp/rendered"
@@ -39,7 +39,7 @@ make integration
 ```fish
 bash scripts/check-repository.sh
 git diff --check
-gofmt -l cmd internal sdk tests
+gofmt -l *.go client cmd engine internal server tests
 make lint
 ```
 
@@ -59,11 +59,11 @@ env CGO_ENABLED=0 HTMLRENDER_TEST_ENDPOINT=http://127.0.0.1:8999 \
 docker compose -p htmlrender-smoke down --volumes
 ```
 
-容器测试通过公开客户端向两个真实引擎发送同一份中文卡片与资源，解码 PNG、检查尺寸，再验证错误引擎与持久化图片引用。结束时仅移除测试项目及其数据卷；日常运行的数据保留命令见部署指南。
+容器测试通过公开客户端向两个真实引擎发送同一份中文卡片与资源，解码 PNG、检查尺寸，再验证错误引擎经 HTTP 返回的状态与原因。结束时仅移除测试项目及其数据卷；日常运行的数据保留命令见部署指南。
 
 ## 复现成功与失败
 
-最短成功路径是 README 的资料卡命令。库请求依次经过输入校验、任务槽、资源服务、后端和编码；HTTP 错误保留状态与完整正文，Renderer 返回错误链。
+最短成功路径是 README 的资料卡命令。库请求依次经过输入校验、等待空闲引擎实例、资源服务、引擎渲染和编码；HTTP 错误保留状态与完整正文，Renderer 返回错误链。
 
 - HTTP `401`：核对调用方 Token 与运行端 `HTMLRENDER_TOKEN`；健康检查继续公开，日志与诊断材料省略真实凭据。
 - HTTP `400` 且含 `unknown engine`：输入已到达通用接口，在 Renderer 入口被拒绝；使用 `blitz` 或 `chromium`。
