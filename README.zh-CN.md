@@ -15,7 +15,7 @@
 
 公开包为根包、`client`、`server`、`engine/blitz` 与 `engine/chromium`。CLI 进程管理和原生绑定放在 `internal`，集成测试与素材放在 `tests`。所有 Go 包共用根目录的 `go.mod`。
 
-部署共享服务可直接使用 [Docker 与 Compose](docs/deployment.zh-CN.md)；参与仓库开发见[开发指南](docs/development.zh-CN.md)、[贡献指南](CONTRIBUTING.zh-CN.md)和 [Changelog](CHANGELOG.md)。
+部署共享服务可直接使用 [Docker 与 Compose](docs/deployment.zh-CN.md)；参与仓库开发见[开发指南](docs/development.zh-CN.md)、[贡献指南](CONTRIBUTING.zh-CN.md)和 [更新日志](changelog/README.zh-CN.md)。
 
 ## 调用远程服务
 

@@ -15,7 +15,7 @@ The main Go package `htmlrender` is the module root, `github.com/AlonaBot/htmlre
 
 Public packages are the root package, `client`, `server`, `engine/blitz` and `engine/chromium`. CLI process management and native bindings live under `internal`, and integration tests and their resources under `tests`. All Go packages share the root `go.mod`.
 
-For a ready-to-run shared service, use the [Docker and Compose guide](docs/deployment.md). For repository work, read [development](docs/development.md), [contributing](CONTRIBUTING.md) and the [Changelog](CHANGELOG.md).
+For a ready-to-run shared service, use the [Docker and Compose guide](docs/deployment.md). For repository work, read [development](docs/development.md), [contributing](CONTRIBUTING.md) and the [Changelog](changelog/README.md).
 
 ## Call a remote service
 
