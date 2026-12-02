@@ -31,7 +31,7 @@ import (
     "github.com/AlonaBot/htmlrender/sdk/htmlrender"
 )
 
-p.Command("card").Handle(func(c *sdk.Context) error {
+p.Command("card").Handle(func(c *sdk.CommandContext) error {
     values := c.Config()
     connection, err := client.New(client.Config{
         Endpoint: values.String("endpoint"),
@@ -60,12 +60,6 @@ p.Command("card").Handle(func(c *sdk.Context) error {
 
 `client.New` 创建持有 `endpoint` 与 `token` 快照的 HTTP 客户端，由调用方持有并关闭。此例每次处理命令时读取当前配置；每次渲染继承传入 context 的期限与取消。
 
-`sdk/client` 支持 `CGO_ENABLED=0` 构建。Blitz、Chromium 和字体由渲染服务管理；AlonaBot SDK 在本仓用于真实 Core 集成测试和测试插件，版本与其他依赖统一由根目录的 `go.mod` 维护。
+`sdk/client` 支持 `CGO_ENABLED=0` 构建。Blitz、Chromium 和字体由渲染服务管理；业务插件自行维护 AlonaBot SDK 版本与媒体接入测试。此例使用 AlonaBot v0.5 的命令上下文，当前 SDK 约定见[插件开发指南](https://alonabot.github.io/docs/tutorial/project)。
 
-## 验证 Core 与媒体发送
-
-```fish
-env CGO_ENABLED=0 go test -tags integration -v ./tests/integration/alonabot
-```
-
-集成测试启动真实 Core、`tests/testdata/profilecard` 中的测试插件、测试 Adapter 和真实 Chromium HTTP 渲染服务。测试插件自行配置连接并通过 `sdk/client` 直连，检查普通资料卡与超过 1 MiB 的图片，包括 Adapter 收到的字节及上传媒体引用。需安装 Chrome，可通过 `CHROME_BIN` 指定路径。测试使用独立临时 Core 数据目录。
+Core 与图片发送集成测试放在业务插件仓库，使用相同的渲染服务连接配置。测试方法见[插件测试指南](https://alonabot.github.io/docs/tutorial/testing)。

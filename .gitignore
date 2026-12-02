@@ -3,5 +3,4 @@
 /.repo/
 /.env
 /native/blitz-c/target/
-/tests/testdata/profilecard/bin/
 *_local_test.go

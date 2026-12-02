@@ -87,6 +87,7 @@ type Document struct {
 }
 
 // Backend 返回整页、viewport 或 Selector 指定的图像；手动裁剪和编码由 Renderer 完成。
+// 实现可额外提供 Err() error，供 Renderer.Status 读取运行期间的故障。
 type Backend interface {
 	// Render 读取文档资源并返回所选页面区域的图像。
 	Render(context.Context, Document) (image.Image, error)
@@ -217,13 +218,24 @@ func (r *Renderer) Warmup(name string) error {
 	return e.init()
 }
 
-// Status 返回独立的引擎状态快照。
+// Status 返回独立的引擎状态快照，并读取后端可选的 Err 方法反映运行故障。
 func (r *Renderer) Status() map[string]EngineStatus {
 	states := make(map[string]EngineStatus, len(r.engines))
 	for name, e := range r.engines {
 		e.mu.Lock()
-		states[name] = e.status
+		status := e.status
 		e.mu.Unlock()
+		if status.State == "ready" {
+			for _, backend := range e.backends {
+				if health, ok := backend.(interface{ Err() error }); ok {
+					if err := health.Err(); err != nil {
+						status.State, status.Error = "failed", err.Error()
+						break
+					}
+				}
+			}
+		}
+		states[name] = status
 	}
 	return states
 }

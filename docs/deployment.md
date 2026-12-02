@@ -39,7 +39,7 @@ The default command is `h2i serve`, listening on container address `0.0.0.0:8999
 
 `POST /v1/render` accepts the Go SDK request fields and returns image bytes. Send images, CSS and fonts in `Assets` rather than relying on files on the caller's host. See the [README](../README.md) for calls and the [development guide](development.md) for real container checks through both engines.
 
-`/healthz` returns instance and engine state. Read complete response errors and service logs for render failures. AstrBot `json=true` returns an image reference backed by the configured volume; the operator controls image retention.
+`/healthz` returns instance and engine state, using HTTP 503 when an engine fails initialization or reports a runtime fault. A new request recreates an exited Chromium browser; a page that fails in flight retains its error without replay. Health returns to HTTP 200 after recovery. Read complete response errors and service logs for render failures. AstrBot `json=true` returns an image reference backed by the configured volume; the operator controls image retention.
 
 ## Runtime boundaries
 

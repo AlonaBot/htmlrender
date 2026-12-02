@@ -1,5 +1,0 @@
-{
-  "endpoint": {"type": "string", "description": "Rendering service URL", "default": "http://127.0.0.1:8999"},
-  "token": {"type": "string", "description": "Rendering service bearer token", "secret": true},
-  "engine": {"type": "string", "description": "Rendering engine", "default": "blitz", "options": ["blitz", "chromium"]}
-}

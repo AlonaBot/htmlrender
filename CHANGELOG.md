@@ -22,3 +22,9 @@ User-visible changes are recorded under Unreleased until a version is published.
 - **Breaking:** remove the AlonaBot configuration plugin and `sdk/alonabot` connection service. Business plugins now configure their own endpoint and token and connect through `sdk/client`.
 - Duplicate demo and example programs. Usage remains in the README; integration resources live under `tests/testdata`.
 - The checked-in Blitz DOM source copy. Cargo resolves the pinned upstream dependency; image decoding follows upstream behavior described in the README.
+- AlonaBot-specific integration tests and their fixture plugin, along with the AlonaBot SDK and its unused transitive Go dependencies. Platform integration tests are maintained by consuming plugins.
+
+### Fixed
+
+- Drain macOS CoreText autoreleased objects at the Rust/C rendering boundary, preventing per-request native memory growth in long-running Blitz renderers.
+- Recreate a disconnected Chromium browser for a new request without replaying a failed page. Health checks report runtime engine failures with HTTP 503 and return to HTTP 200 after recovery.

@@ -1,4 +1,4 @@
-# 检查工程约定、真实渲染、AlonaBot 接入及 Docker 部署。
+# 检查工程约定、真实渲染及 Docker 部署。
 name: Rendering and integration
 
 on:
@@ -43,12 +43,6 @@ jobs:
           CGO_ENABLED=0 go build ./sdk/client ./sdk/httpapi ./sdk/backend/chromium ./internal/local
       - name: Render through both engines and HTTP, with race detection
         run: go test -race -tags integration -count=1 -v ./tests/integration
-      - name: Exercise the AlonaBot direct client and media flow
-        env:
-          CGO_ENABLED: '0'
-        run: |
-          go test -tags integration -count=1 -v ./tests/integration/alonabot
-          go run github.com/AlonaBot/AlonaBot/cmd/alonabot@v0.3.1-0.20261129024534-38d329aba8a9 check ./tests/testdata/profilecard
       - name: Upload the real render images
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

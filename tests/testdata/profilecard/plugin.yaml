@@ -1,8 +1,0 @@
-id: htmlrender_profilecard
-name: HTML Profile Card
-version: 0.1.0
-author: AlonaBot
-description: Profile cards rendered through the shared HTML service
-source: github.com/AlonaBot/htmlrender
-role: plugin
-sleep_capable: true

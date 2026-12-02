@@ -31,7 +31,7 @@ import (
     "github.com/AlonaBot/htmlrender/sdk/htmlrender"
 )
 
-p.Command("card").Handle(func(c *sdk.Context) error {
+p.Command("card").Handle(func(c *sdk.CommandContext) error {
     values := c.Config()
     connection, err := client.New(client.Config{
         Endpoint: values.String("endpoint"),
@@ -60,12 +60,6 @@ p.Command("card").Handle(func(c *sdk.Context) error {
 
 `client.New` creates an HTTP client holding a snapshot of `endpoint` and `token`. The caller owns and closes it. This example reads the current configuration for each command; every render inherits the supplied context's deadline and cancellation.
 
-`sdk/client` supports builds with `CGO_ENABLED=0`. The rendering service owns Blitz, Chromium and fonts. This repository uses the AlonaBot SDK for real Core integration tests and the test plugin; its version is maintained with the other dependencies in the root `go.mod`.
+`sdk/client` supports builds with `CGO_ENABLED=0`. The rendering service owns Blitz, Chromium and fonts. The business plugin manages its own AlonaBot SDK version and media integration tests. This example uses the AlonaBot v0.5 command context; see the [plugin development guide](https://alonabot.github.io/docs/tutorial/project) for the current SDK conventions.
 
-## Verify Core and media delivery
-
-```fish
-env CGO_ENABLED=0 go test -tags integration -v ./tests/integration/alonabot
-```
-
-The integration test starts the real Core, the fixture plugin in `tests/testdata/profilecard`, a test Adapter and a real Chromium-backed HTTP service. The test plugin configures its own connection and calls `sdk/client` directly. It verifies the normal profile card and a rendered image larger than 1 MiB, including the captured Adapter bytes and uploaded media reference. Chrome must be installed; `CHROME_BIN` selects its executable when needed. The test uses its own temporary Core data directory.
+Run Core and image-delivery integration tests in the business plugin's repository, using the same rendering endpoint configuration. See [plugin testing](https://alonabot.github.io/docs/tutorial/testing).

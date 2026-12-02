@@ -24,10 +24,9 @@ See the [native build guide](../native/README.md) for linking and upgrades. The 
 | Docs, comments, names or package boundaries | `make check`: formatting, dependency edges, package docs, exported comment prefixes and local document targets |
 | Go behavior or public SDK | `make vet`, `make test`, and the affected consumers |
 | Engines, resources, HTTP, cancellation or lifecycle | `make integration`: local/HTTP × both engines with real rendering and race detection |
-| AlonaBot integration | `env CGO_ENABLED=0 go test -count=1 -tags integration ./tests/integration/alonabot`: real Core, direct HTTP client and media flow |
 | Containers or deployment | Build and start an isolated Compose project, run the container checks below, then remove that test project |
 
-Ordinary protocol tests use synthetic pixels; integration checks render real images. `HTMLRENDER_OUTPUT_DIR` saves the rendered images and `CHROME_BIN` selects the test browser. The shared API, HTTP client, AlonaBot test plugin and Chromium backend support `CGO_ENABLED=0`; Blitz links the native archive explicitly.
+Ordinary protocol tests use synthetic pixels; integration checks render real images. `HTMLRENDER_OUTPUT_DIR` saves the rendered images and `CHROME_BIN` selects the test browser. The shared API, HTTP client and Chromium backend support `CGO_ENABLED=0`; Blitz links the native archive explicitly.
 
 ```fish
 set -x HTMLRENDER_OUTPUT_DIR "$PWD/tmp/rendered"
@@ -61,7 +60,7 @@ Use the README card command for a representative success. A request passes throu
 - Chromium startup errors: inspect the complete startup error and `docker compose logs htmlrender`, browser paths and container settings.
 - `address already in use`: identify the listener and select isolated runtime state and a separate listen address for the test.
 
-The existing `Rendering and integration` workflow runs engineering checks, builds, real rendering, AlonaBot and container checks, and uploads render images. Required merge gates depend on repository settings.
+The existing `Rendering and integration` workflow runs engineering checks, builds, real rendering and container checks, and uploads render images. Required merge gates depend on repository settings.
 
 ## What the checks enforce
 

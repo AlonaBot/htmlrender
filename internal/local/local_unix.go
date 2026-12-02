@@ -318,8 +318,15 @@ func Run(ctx context.Context, config Config, build func() (Application, error), 
 	endpoint := "http://" + net.JoinHostPort(host, port)
 	instanceID := rand.Text()
 	health := func(w http.ResponseWriter, r *http.Request) {
+		engines := application.Status()
 		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(Health{Version: Version, InstanceID: instanceID, PID: os.Getpid(), Endpoint: endpoint, Config: config, Engines: application.Status()}); err != nil {
+		for _, engine := range engines {
+			if engine.State == "failed" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				break
+			}
+		}
+		if err := json.NewEncoder(w).Encode(Health{Version: Version, InstanceID: instanceID, PID: os.Getpid(), Endpoint: endpoint, Config: config, Engines: engines}); err != nil {
 			fmt.Fprintf(os.Stderr, "write health response: %v\n", err)
 		}
 	}
