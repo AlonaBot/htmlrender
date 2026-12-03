@@ -350,6 +350,7 @@ func (r *Renderer) Render(ctx context.Context, request Request) (result Result, 
 		return Result{}, fmt.Errorf("%s initialization: %w", name, err)
 	}
 	var engine Engine
+
 	// 2. 排队可取消；取得引擎实例后，每条退出路径都会归还它。
 	select {
 	case engine = <-p.available:
@@ -360,6 +361,7 @@ func (r *Renderer) Render(ctx context.Context, request Request) (result Result, 
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
+
 	// 3. 资源服务覆盖整个引擎调用；引擎结束后才释放本次请求的素材。
 	if len(request.Assets) != 0 {
 		baseURL, closeAssets, err := serveAssets(request.Assets)
@@ -376,6 +378,7 @@ func (r *Renderer) Render(ctx context.Context, request Request) (result Result, 
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
+
 	// 4. 统一裁剪和编码，让本地与远程调用获得相同的结果含义。
 	result, err = encode(img, page.Options)
 	if err != nil {

@@ -75,6 +75,7 @@ func (c *Client) Render(ctx context.Context, request htmlrender.Request) (result
 		return htmlrender.Result{}, err
 	}
 	defer func() { returnErr = errors.Join(returnErr, response.Body.Close()) }()
+
 	// 2. 完整读取响应后保留错误正文，成功时解析服务实际返回的图片元数据。
 	data, err := io.ReadAll(response.Body)
 	if err != nil {

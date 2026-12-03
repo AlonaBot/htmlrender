@@ -153,6 +153,7 @@ func (b *Engine) Render(ctx context.Context, content htmlrender.Page) (image.Ima
 	if err != nil {
 		return nil, err
 	}
+
 	// 1. 建立与 BaseURL 一致的页面来源，保留资源的相对引用含义。
 	documentURL := url.URL{Scheme: "http", Host: "127.0.0.1", Path: "/__htmlrender__/" + rand.Text() + ".html"}
 	fileSource := false
@@ -172,6 +173,7 @@ func (b *Engine) Render(ctx context.Context, content htmlrender.Page) (image.Ima
 			navigationURL = documentURL.String()
 		}
 	}
+
 	// 2. 独立页面持有本次加载事件，取消只关闭当前请求的上下文。
 	tab, cancel := chromedp.NewContext(browser, chromedp.WithNewBrowserContext())
 	defer cancel()
@@ -308,6 +310,7 @@ func (b *Engine) Render(ctx context.Context, content htmlrender.Page) (image.Ima
 	if err := resourceError(); err != nil {
 		return nil, err
 	}
+
 	// 3. 资源就绪后按请求区域截图，由共享渲染层统一编码输出。
 	var data []byte
 	if content.Options.Selector != "" {
