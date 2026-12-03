@@ -177,6 +177,7 @@ func EnsureLocal(ctx context.Context, config Config) (connection *client.Client,
 			return nil, err
 		}
 	}
+
 	// 2. 子进程只通过环境接收凭据，通过独立管道报告就绪结果。
 	binary := config.Binary
 	if binary == "" {
@@ -238,6 +239,7 @@ func EnsureLocal(ctx context.Context, config Config) (connection *client.Client,
 	if ready.Error != "" {
 		return nil, fmt.Errorf("service startup: %s; log: %s", ready.Error, logPath)
 	}
+
 	// 3. 管道确认后读取实际服务地址，客户端拥有独立连接池。
 	status, err := Status(ctx, config)
 	if err != nil {
@@ -313,6 +315,7 @@ func Run(ctx context.Context, config Config, build func() (Application, error), 
 			returnErr = errors.Join(returnErr, err)
 		}
 	}()
+
 	// 2. 获得锁和监听地址后再初始化引擎，关闭顺序由本函数持有。
 	application, err := build()
 	if err != nil {
@@ -365,6 +368,7 @@ func Run(ctx context.Context, config Config, build func() (Application, error), 
 			slog.Error(fmt.Sprintf("Local service failed to write health response: %v", err))
 		}
 	}
+
 	// 3. 公共 HTTP 提供渲染，私有 socket 提供状态和停止请求。
 	stop := make(chan struct{})
 	var stopOnce sync.Once
@@ -389,6 +393,7 @@ func Run(ctx context.Context, config Config, build func() (Application, error), 
 		readySent = true
 	}
 	slog.Info(fmt.Sprintf("Local service %s is ready at %s with process ID %d", instanceID, endpoint, os.Getpid()))
+
 	// 4. 任一退出来源汇合后停止接收请求，等待已进入的任务完成。
 	select {
 	case <-ctx.Done():

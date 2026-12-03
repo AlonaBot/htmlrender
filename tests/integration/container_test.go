@@ -34,6 +34,7 @@ func TestContainerRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	// 1. 同一份中文、字体和图片通过容器内两个真实引擎完成渲染。
 	for _, engine := range []htmlrender.EngineName{htmlrender.Blitz, htmlrender.Chromium} {
 		t.Run(string(engine), func(t *testing.T) {
@@ -61,6 +62,7 @@ func TestContainerRendering(t *testing.T) {
 			}
 		})
 	}
+
 	// 2. 非法引擎经过真实 HTTP 边界返回原始状态与错误原因。
 	_, err = connection.Render(context.Background(), htmlrender.Request{HTML: "<h1>invalid</h1>", Engine: "unknown"})
 	var responseError *client.HTTPError

@@ -184,6 +184,7 @@ func render(ctx context.Context, args []string) (returnErr error) {
 			return errors.New("choose assets-dir or base-url")
 		}
 	}
+
 	// 2. 读取文档并按输入文件位置解析相对资源。
 	if fs.NArg() == 1 {
 		if request.HTML != "" || request.Markdown != "" {
@@ -244,6 +245,7 @@ func render(ctx context.Context, args []string) (returnErr error) {
 		}
 		request.Options.Clip = &htmlrender.Rect{X: values[0], Y: values[1], Width: values[2], Height: values[3]}
 	}
+
 	// 3. 选择本地引擎或远程客户端，统一释放本次调用方资源。
 	var caller interface {
 		Render(context.Context, htmlrender.Request) (htmlrender.Result, error)
@@ -267,6 +269,7 @@ func render(ctx context.Context, args []string) (returnErr error) {
 	if err != nil {
 		return err
 	}
+
 	// 4. 输出真实图片及本次渲染元数据。
 	if *output == "-" {
 		_, err = os.Stdout.Write(result.ImageBytes)
