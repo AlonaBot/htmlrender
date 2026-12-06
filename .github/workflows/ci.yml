@@ -45,7 +45,7 @@ jobs:
             exit 1
           fi
       - name: Check comment format
-        run: go run github.com/AlonaBot/AlonaBot/scripts/commentcheck@v0.5.1-0.20261203071811-a5921fe1d57c .
+        run: go run github.com/AlonaBot/AlonaBot/scripts/commentcheck@v0.6.0-dev.0 .
 
   linux:
     name: Linux amd64 real renders

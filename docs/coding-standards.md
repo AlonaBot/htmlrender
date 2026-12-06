@@ -4,7 +4,7 @@
 
 This page owns coding and review rules for Go, the native bridge, scripts and comments. Update the [development guide](development.md) and checks when rules change. The [architecture map](../ARCHITECTURE.md) owns modules and dependencies.
 
-The common rules come from [AlonaBot e40045a](https://github.com/AlonaBot/AlonaBot/blob/e40045a228aa5ccfb9e47915e47a8572434fe5a8/docs/coding-standards.md), adapted to this rendering library. This page and the repository skills are self-contained; the external link records provenance. Future rule changes are reviewed and maintained here.
+The common rules were adapted from AlonaBot for this rendering library. This page and the repository skills define the rules and workflows maintained here.
 
 ## Style and naming
 
@@ -47,7 +47,7 @@ The common rules come from [AlonaBot e40045a](https://github.com/AlonaBot/AlonaB
 - Document exported types, functions, methods, constants and variables starting with the identifier followed by an action or guarantee. Explain relevant side effects, errors, cancellation, concurrency and zero values.
 - Field comments add units, optional/zero-value meaning, locking and ownership that names and types cannot convey. Comment private functions when preconditions, order or tradeoffs need explanation.
 - Label distinct function stages with `// 1. ...`, `// 2. ...`, beside the stage they explain. State its purpose or ordering reason. Keep simple forwarding functions and getters direct. Number from 1 and increase by one; a branch or callback that starts its own sequence restarts at 1, or a callback may continue the outer numbering.
-- Separate statement groups that do different things with one blank line. A comment sits directly on the code it introduces, with one blank line before it except when the previous line ends with `{`, `(` or a label colon. A large group of top-level declarations with one purpose may be wrapped in `//region <summary>` … `//endregion`, with a blank line between a marker and any doc comment or declaration; functions use step comments rather than regions. The pre-commit hook and CI run Core's [comment check](https://github.com/AlonaBot/AlonaBot/blob/main/scripts/commentcheck/main.go) on numbering, step-comment spacing and doc-comment wording.
+- Separate statement groups that do different things with one blank line. A comment sits directly on the code it introduces, with one blank line before it except when the previous line ends with `{`, `(` or a label colon. A large group of top-level declarations with one purpose may be wrapped in `//region <summary>` … `//endregion`, with a blank line between a marker and any doc comment or declaration; functions use step comments rather than regions. The pre-commit hook and CI run Core's [comment check](https://github.com/AlonaBot/AlonaBot/blob/v0.6.0-dev.0/scripts/commentcheck/main.go) on numbering, step-comment spacing and doc-comment wording.
 - Explain channel handoffs, lock ordering, native thread affinity and atomic counter ordering. Describe complex lifecycles at the type or package level first.
 - Comments describe current behavior, limits and reasons. Write temporary tradeoffs as `shortcut: <limit>, <replacement condition>`, with a concrete condition.
 - Preserve build tags, cgo, embed/generation directives, shebangs and Docker parser directives. After required directives, give workflows, scripts and configuration a one-line Chinese purpose comment. Preserve generated content and third-party licenses.
