@@ -22,4 +22,4 @@ lint: native
 	CGO_LDFLAGS="$(NATIVE_LIB) $(CGO_LDFLAGS)" golangci-lint run --build-tags integration,container ./...
 
 integration: native
-	CGO_LDFLAGS="$(NATIVE_LIB) $(CGO_LDFLAGS)" $(GO) test -count=1 -race -tags integration ./tests/integration
+	CGO_LDFLAGS="$(NATIVE_LIB) $(CGO_LDFLAGS)" $(GO) test -count=1 -race -tags integration ./tests/integration ./engine/chromium

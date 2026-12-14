@@ -175,6 +175,18 @@ set -x HTMLRENDER_TOKEN '自行管理的访问凭据'
 
 排队任务响应 context 取消；Chromium 取消当前 BrowserContext。已进入 Blitz 原生调用的任务在调用返回后归还引擎实例并报告取消。客户端关闭时释放自己的空闲连接，共享服务继续运行。
 
+### 受限渲染
+
+处理模型内容时，先确认 `GET /healthz` 返回 HTTP 200 且 `capabilities` 包含 `restricted`，再向 `POST /v1/render` 发送：
+
+```json
+{"engine":"chromium","restricted":true,"markdown":"# 今日摘要"}
+```
+
+Go SDK 使用 `htmlrender.Request{Engine: htmlrender.Chromium, Restricted: true, Markdown: "# 今日摘要"}`。也可将 `markdown` 换成 `html`，直接提交含 CSS 和 SVG 的页面。Markdown 转换后保留的原始 HTML 遵循同一策略。
+
+Chromium 禁用页面脚本、事件处理属性和 `javascript:` URL。允许内联样式及 `data:` 图片和字体；其余资源请求全部拦截，包括本地文件、外部样式表、CSS 引用、子框架和嵌套 SVG 的外部引用。非空 `base_url`、非空 `assets` 或选择 Blitz（含默认选择）会返回 `InputError`（HTTP 400）。省略 `restricted` 或设为 `false` 沿用普通渲染行为。
+
 ## 资源占用
 
 2026-11-29，macOS arm64，Release 构建，640×460 资料卡、DPR 1，经回环 HTTP 调用。启动时间包含引擎预热；热渲染为后续五次请求的墙钟时间中位数，RSS 为这些请求完成后的服务及全部子进程合计。

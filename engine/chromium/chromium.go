@@ -25,6 +25,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 )
 
@@ -146,6 +147,20 @@ func withBase(markup, base string) string {
 // Render 等待页面、字体与图片就绪，返回整页、viewport 或指定元素的截图。
 // 浏览器已退出时为本次新请求重建；执行中的请求失败后保留错误，不重复执行页面。
 func (b *Engine) Render(ctx context.Context, content htmlrender.Page) (image.Image, error) {
+	return b.render(ctx, content, false)
+}
+
+// RenderRestricted 在导航前禁用脚本，只向页面提供主文档和内联图片、字体。
+func (b *Engine) RenderRestricted(ctx context.Context, content htmlrender.Page) (image.Image, error) {
+	if content.BaseURL != "" {
+		return nil, &htmlrender.InputError{Cause: errors.New("restricted rendering forbids base_url")}
+	}
+	return b.render(ctx, content, true)
+}
+
+const restrictedPolicy = "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
+
+func (b *Engine) render(ctx context.Context, content htmlrender.Page, restricted bool) (image.Image, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -175,7 +190,18 @@ func (b *Engine) Render(ctx context.Context, content htmlrender.Page) (image.Ima
 	}
 
 	// 2. 独立页面持有本次加载事件，取消只关闭当前请求的上下文。
-	tab, cancel := chromedp.NewContext(browser, chromedp.WithNewBrowserContext())
+	var options []chromedp.CreateBrowserContextOption
+	headers := []*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html; charset=utf-8"}}
+	if restricted {
+		// 预连接可能绕过 Fetch 事件；独立上下文使用不可连接的代理，并取消回环直连。
+		options = append(options, func(params *target.CreateBrowserContextParams) {
+			params.ProxyServer = "http://127.0.0.1:0"
+			params.ProxyBypassList = "<-loopback>"
+		})
+		headers = append(headers, &fetch.HeaderEntry{Name: "Content-Security-Policy", Value: restrictedPolicy},
+			&fetch.HeaderEntry{Name: "X-DNS-Prefetch-Control", Value: "off"})
+	}
+	tab, cancel := chromedp.NewContext(browser, chromedp.WithNewBrowserContext(options...))
 	defer cancel()
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
@@ -193,17 +219,31 @@ func (b *Engine) Render(ctx context.Context, content htmlrender.Page) (image.Ima
 	}
 	requests := make(map[network.RequestID]string)
 	resourceTypes := make(map[network.RequestID]network.ResourceType)
+	documentSent := false
 	if err := chromedp.Listen(loading, func(event any) {
 		mutex.Lock()
 		defer mutex.Unlock()
 		switch event := event.(type) {
 		case *fetch.EventRequestPaused:
+			provide := !restricted || (!documentSent && event.ResourceType == network.ResourceTypeDocument && event.Request.URL == navigationURL)
+			if provide {
+				documentSent = true
+			}
+
 			// CDP 事件回调运行在消息循环内；命令必须由另一个 goroutine 发出。
 			go func() {
-				_, err := cdp.Call(loading, chromedp.FromContext(loading).Target, fetch.FulfillRequest, fetch.FulfillRequestParams{RequestID: event.RequestID, ResponseCode: http.StatusOK, ResponseHeaders: []*fetch.HeaderEntry{{Name: "Content-Type", Value: "text/html; charset=utf-8"}}, Body: []byte(withBase(content.HTML, content.BaseURL))})
+				tabTarget := chromedp.FromContext(loading).Target
+				var err error
+				action := "provide HTML document: "
+				if provide {
+					_, err = cdp.Call(loading, tabTarget, fetch.FulfillRequest, fetch.FulfillRequestParams{RequestID: event.RequestID, ResponseCode: http.StatusOK, ResponseHeaders: headers, Body: []byte(withBase(content.HTML, content.BaseURL))})
+				} else {
+					action = "block resource request: "
+					_, err = cdp.Call(loading, tabTarget, fetch.FailRequest, fetch.FailRequestParams{RequestID: event.RequestID, ErrorReason: network.ErrorReasonBlockedByClient})
+				}
 				if err != nil {
 					mutex.Lock()
-					failures = append(failures, "provide HTML document: "+err.Error())
+					failures = append(failures, action+err.Error())
 					mutex.Unlock()
 				}
 			}()
@@ -211,6 +251,11 @@ func (b *Engine) Render(ctx context.Context, content htmlrender.Page) (image.Ima
 			requests[event.RequestID] = event.Request.URL
 			resourceTypes[event.RequestID] = event.Type
 		case *network.EventLoadingFailed:
+			// 子框架被 CSP 拒绝时没有 BlockedReason，只能按错误文本识别。
+			if restricted && (event.BlockedReason == network.BlockedReasonCsp || event.ErrorText == "net::ERR_BLOCKED_BY_CSP" || event.ErrorText == "net::ERR_BLOCKED_BY_CLIENT") {
+				return
+			}
+
 			// 标签页图标等 Other 资源只影响浏览器界面，截图的依赖由具体类型记录。
 			if event.Type == network.ResourceTypeOther {
 				return
@@ -254,7 +299,16 @@ func (b *Engine) Render(ctx context.Context, content htmlrender.Page) (image.Ima
 			if err != nil {
 				return err
 			}
-			if !fileSource {
+			if restricted {
+				if _, err := cdp.Call(ctx, target, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: true}); err != nil {
+					return err
+				}
+
+				// 省略过滤条件，主文档之外的请求一律拒绝。
+				if _, err := cdp.Call(ctx, target, fetch.Enable, fetch.EnableParams{}); err != nil {
+					return err
+				}
+			} else if !fileSource {
 				// 拦截唯一的主文档地址；子资源由浏览器正常加载。
 				_, err = cdp.Call(ctx, target, fetch.Enable, fetch.EnableParams{Patterns: []*fetch.RequestPattern{{URLPattern: navigationURL, ResourceType: network.ResourceTypeDocument}}})
 				if err != nil {
@@ -296,7 +350,10 @@ func (b *Engine) Render(ctx context.Context, content htmlrender.Page) (image.Ima
 			return nil, &htmlrender.InputError{Cause: fmt.Errorf("selector %q: %w", content.Options.Selector, err)}
 		}
 	}
-	_, err = chromedp.Run(loading, chromedp.Evaluate[bool](`(async () => {
+
+	// 受限页面以导航的 load 事件为准，禁用脚本后无法等待动画帧。
+	if !restricted {
+		_, err = chromedp.Run(loading, chromedp.Evaluate[bool](`(async () => {
  await document.fonts.ready;
  await Promise.all(Array.from(document.images, image => image.decode().catch(error => {
    throw new Error('image decode failed: ' + image.currentSrc + ': ' + error.message);
@@ -304,8 +361,9 @@ func (b *Engine) Render(ctx context.Context, content htmlrender.Page) (image.Ima
  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
  return true;
 })()`, chromedp.EvalAwaitPromise))
-	if err != nil {
-		return nil, errors.Join(err, resourceError())
+		if err != nil {
+			return nil, errors.Join(err, resourceError())
+		}
 	}
 	if err := resourceError(); err != nil {
 		return nil, err
