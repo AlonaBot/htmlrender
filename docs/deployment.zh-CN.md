@@ -4,7 +4,21 @@
 
 本文维护 Docker、Compose、状态归属与运行边界。修改镜像、运行参数、存储或健康检查时同步更新，并执行开发指南中的容器检查。
 
-## 用 Compose 启动
+## 使用发布镜像
+
+在空目录中单独下载 Compose 文件，在同目录新建 `.env`，写入 `HTMLRENDER_TOKEN=自行管理的访问凭据`。Compose 会按主机架构选择 Linux amd64 或 arm64 镜像。
+
+```fish
+curl -fLO https://raw.githubusercontent.com/AlonaBot/htmlrender/main/docker-compose.yml
+docker compose pull
+docker compose up -d
+```
+
+单独拉取镜像可运行 `docker pull ghcr.io/alonabot/htmlrender:latest`。如需固定版本，将 `image:` 中的 `latest` 替换为已发布版本号，去掉 Git 标签的 `v` 前缀（`vX.Y.Z` → `X.Y.Z`）。升级时重新拉取并执行 `docker compose up -d`。
+
+## 用 Compose 本地构建
+
+在源码根目录执行：
 
 ```fish
 cp .env.example .env

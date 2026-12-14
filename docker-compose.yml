@@ -1,8 +1,10 @@
 # 在本机回环端口提供双引擎渲染，实例状态保存在命名卷。
 services:
   htmlrender:
+    # 单独下载本文件后运行 docker compose up -d，默认拉取发布镜像。
+    image: ghcr.io/alonabot/htmlrender:latest
+    # 在源码根目录运行 docker compose up --build，从本地 Dockerfile 构建。
     build: .
-    image: htmlrender:local
     init: true
     ports:
       - "127.0.0.1:8999:8999"
