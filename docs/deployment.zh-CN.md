@@ -55,6 +55,10 @@ docker run --rm --init -p 127.0.0.1:8999:8999 \
 
 健康检查读取 `/healthz`，返回实例与引擎状态；任一引擎初始化失败或报告运行故障时返回 HTTP 503。Chromium 退出后，后续新请求重建浏览器；执行中失败的页面保留错误，恢复后健康检查返回 200。渲染失败时检查响应正文和服务日志。
 
+服务登记 `chromium` 时，`GET /healthz` 返回顶层 `"capabilities":["restricted"]`，否则返回空数组。Core 仅在健康检查为 200 且包含该能力时提交模型内容，由可信调用方固定 `engine: "chromium"` 和 `restricted: true`。能力缺失或渲染失败时停止请求，禁止改用普通渲染重试。
+
+受限 HTML 和 Markdown 禁用页面脚本并拦截外部资源，图片和字体使用内联 `data:` URL。Blitz、非空 `base_url` 和非空 `assets` 会被拒绝。服务仍接受普通请求，凭据仅交给可信调用方。
+
 ## 运行边界
 
 默认 Docker 环境中的 Chromium 缺少可用进程沙箱。镜像内的专用启动脚本显式传入 `--no-sandbox`；外层容器、挂载和网络配置构成该镜像的运行隔离，接入的调用方须受信。

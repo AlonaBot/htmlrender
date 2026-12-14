@@ -39,12 +39,16 @@ func New(renderer *htmlrender.Renderer, config Config) *Handler {
 				status = http.StatusServiceUnavailable
 			}
 		}
-		writeJSON(w, status, map[string]any{"version": htmlrender.Version, "engines": engines})
+		capabilities := []string{}
+		if _, ok := engines[htmlrender.Chromium]; ok {
+			capabilities = append(capabilities, "restricted")
+		}
+		writeJSON(w, status, map[string]any{"version": htmlrender.Version, "engines": engines, "capabilities": capabilities})
 	})
 	return h
 }
 
-// ServeHTTP 检查渲染凭据；健康检查只返回引擎状态。
+// ServeHTTP 检查渲染凭据；健康检查公开版本、能力与引擎状态。
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.token != "" && r.URL.Path != renderhttp.HealthPath && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+h.token)) != 1 {
 		w.Header().Set("WWW-Authenticate", "Bearer")

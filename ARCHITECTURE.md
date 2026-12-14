@@ -37,7 +37,7 @@ Blitz 引擎通过 `internal/blitznative` 调用原生桥接。
 ## 一次渲染
 
 1. CLI、HTTP Handler 或库调用方提交 `Request`。根包校验外部输入并生成 `Page`。
-2. Renderer 登记活动任务，等待所选引擎的空闲实例；首次调用按 `Concurrency` 初始化该引擎。
+2. Renderer 登记活动任务，等待所选引擎的空闲实例；首次调用按 `Concurrency` 初始化该引擎。`Request.Restricted` 拒绝外部基址和随包资源，只分派到引擎显式实现的 `RenderRestricted`。Chromium 在独立上下文中禁用脚本并限制资源；Blitz 缺少该入口，Renderer 返回输入错误。
 3. 随包资源由本次请求的回环 HTTP 服务提供。引擎读取资源、完成布局并返回图像。
 4. Renderer 裁剪和编码，返回完整图片、像素尺寸与实际引擎；结束时关闭资源服务并归还引擎实例。
 

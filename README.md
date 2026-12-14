@@ -173,6 +173,18 @@ With a configured token, rendering requires `Authorization: Bearer <token>`. The
 
 Embed the HTTP API in another server with `server.New(renderer, server.Config{Token: token})`, which returns an `http.Handler`.
 
+### Restricted rendering
+
+For model-generated content, first check that `GET /healthz` returns HTTP 200 and `capabilities` includes `restricted`. Then send this request to `POST /v1/render`:
+
+```json
+{"engine":"chromium","restricted":true,"markdown":"# Daily summary"}
+```
+
+In Go, use `htmlrender.Request{Engine: htmlrender.Chromium, Restricted: true, Markdown: "# Daily summary"}`. Replace `markdown` with `html` to submit a page with CSS and SVG. Raw HTML preserved by Markdown conversion follows the same policy.
+
+Chromium disables page scripts, event handlers and `javascript:` URLs. Inline styles and `data:` images and fonts are allowed. All other resource requests are blocked, including local files, external stylesheets, CSS references, frames and external references in nested SVG. Nonempty `base_url` or `assets`, or selecting Blitz (including by default), yields an `InputError` (HTTP 400). Omitting `restricted` or setting it to `false` preserves ordinary rendering.
+
 Queued requests respond to context cancellation. Chromium cancels the request's browser context. An in-progress Blitz native call completes before its engine instance is released and cancellation is reported. Closing a client releases its idle connections and leaves the service running.
 
 ## Resource usage

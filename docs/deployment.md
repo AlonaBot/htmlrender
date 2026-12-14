@@ -55,6 +55,10 @@ The default command is `h2i serve`, listening on container address `0.0.0.0:8999
 
 `/healthz` returns instance and engine state, using HTTP 503 when an engine fails initialization or reports a runtime fault. A new request recreates an exited Chromium browser; a page that fails in flight retains its error without replay. Health returns to HTTP 200 after recovery. Read complete response errors and service logs for render failures.
 
+`GET /healthz` includes top-level `"capabilities":["restricted"]` when `chromium` is registered and an empty array otherwise. Core should submit model content only after HTTP 200 with that capability. The trusted caller must set `engine: "chromium"` and `restricted: true`. Stop if the capability is missing or rendering fails; never retry in ordinary mode.
+
+Restricted HTML and Markdown disable page scripts and block external resources. Use inline `data:` URLs for images and fonts. Blitz, nonempty `base_url` and nonempty `assets` are rejected. The service still accepts ordinary requests, so keep credentials with trusted callers.
+
 ## Runtime boundaries
 
 Chromium has no usable process sandbox in the default Docker environment. The image's dedicated launcher explicitly passes `--no-sandbox`; the outer container, mounts and network configuration provide this image's runtime isolation. Callers must be trusted.

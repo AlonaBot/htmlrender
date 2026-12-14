@@ -150,12 +150,13 @@ func (o *Options) UnmarshalJSON(data []byte) error {
 
 // Request 选择 HTML 或 Markdown，并携带跨机可用的资源和渲染选项。
 type Request struct {
-	HTML     string            `json:"html,omitempty"`
-	Markdown string            `json:"markdown,omitempty"`
-	BaseURL  string            `json:"base_url,omitempty"`
-	Assets   map[string][]byte `json:"assets,omitempty"` // 相对路径到文件内容；与 BaseURL 互斥。
-	Engine   EngineName        `json:"engine,omitempty"`
-	Options  Options           `json:"options,omitempty"`
+	HTML       string            `json:"html,omitempty"`
+	Markdown   string            `json:"markdown,omitempty"`
+	Restricted bool              `json:"restricted,omitempty"` // 禁用页面脚本与外部资源；仅允许内联 data: 图片和字体。
+	BaseURL    string            `json:"base_url,omitempty"`
+	Assets     map[string][]byte `json:"assets,omitempty"` // 相对路径到文件内容；与 BaseURL 互斥。
+	Engine     EngineName        `json:"engine,omitempty"`
+	Options    Options           `json:"options,omitempty"`
 }
 
 // Result 持有调用方所有的图片字节、物理像素尺寸和实际使用的引擎。
@@ -177,6 +178,7 @@ type Page struct {
 
 // Engine 返回整页、viewport 或 Selector 指定的图像；手动裁剪和编码由 Renderer 完成。
 // 实现可额外提供 Err() error，供 Renderer.Status 读取运行期间的故障。
+// 受限请求只调用显式实现的 RenderRestricted(context.Context, Page) (image.Image, error)。
 type Engine interface {
 	// Render 读取页面资源并返回所选页面区域的图像。
 	Render(context.Context, Page) (image.Image, error)
@@ -371,7 +373,17 @@ func (r *Renderer) Render(ctx context.Context, request Request) (result Result, 
 		defer func() { returnErr = errors.Join(returnErr, closeAssets()) }()
 		page.BaseURL = baseURL
 	}
-	img, err := engine.Render(ctx, page)
+	render := engine.Render
+	if request.Restricted {
+		restricted, ok := engine.(interface {
+			RenderRestricted(context.Context, Page) (image.Image, error)
+		})
+		if !ok {
+			return Result{}, &InputError{Cause: fmt.Errorf("engine %q does not support restricted rendering", name)}
+		}
+		render = restricted.RenderRestricted
+	}
+	img, err := render(ctx, page)
 	if err != nil {
 		return Result{}, errors.Join(ctx.Err(), fmt.Errorf("%s render: %w", name, err))
 	}
@@ -408,6 +420,9 @@ func prepare(request Request) (Page, error) {
 	fail := func(message string) (Page, error) { return Page{}, &InputError{Cause: errors.New(message)} }
 	if (request.HTML == "") == (request.Markdown == "") {
 		return fail("provide exactly one of html or markdown")
+	}
+	if request.Restricted && (request.BaseURL != "" || len(request.Assets) != 0) {
+		return fail("restricted rendering forbids base_url and assets")
 	}
 	if len(request.Assets) != 0 && request.BaseURL != "" {
 		return fail("choose assets or base_url")
