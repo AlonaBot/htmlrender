@@ -10,4 +10,4 @@
 
 GitHub Release 正文按英文、简体中文顺序拼接，版本标题分别替换为 `## English`、`## 简体中文`，版本由 Release 顶部标题展示。更正已发布的说明时，先合入源文案，再用同一份内容重新生成 Release 正文。
 
-[English](README.md) · [v0.1.0](v0.1.0/zh-CN.md)
+[English](README.md) · [v0.2.0](v0.2.0/zh-CN.md) · [v0.1.0](v0.1.0/zh-CN.md)
