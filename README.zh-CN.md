@@ -150,6 +150,8 @@ make build
 
 ## 部署共享服务
 
+无需本地构建，单独下载 Compose 文件即可[部署 GHCR 发布镜像](docs/deployment.zh-CN.md#使用发布镜像)。
+
 ```fish
 set -x HTMLRENDER_TOKEN '自行管理的访问凭据'
 ./bin/h2i serve --listen 127.0.0.1:8999 \

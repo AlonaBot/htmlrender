@@ -4,7 +4,21 @@
 
 This guide owns Docker, Compose, runtime state and deployment boundaries. Update it and run the development guide's container check when image configuration, arguments, storage or health behavior changes.
 
-## Start with Compose
+## Use the published image
+
+In an empty directory, download just the Compose file. Create `.env` beside it and set `HTMLRENDER_TOKEN` to a secret you manage. Compose selects the Linux amd64 or arm64 image for your host.
+
+```fish
+curl -fLO https://raw.githubusercontent.com/AlonaBot/htmlrender/main/docker-compose.yml
+docker compose pull
+docker compose up -d
+```
+
+To pull the image directly, run `docker pull ghcr.io/alonabot/htmlrender:latest`. To pin a release, replace `latest` in `image:` with the published version without the leading `v` (`vX.Y.Z` → `X.Y.Z`). To upgrade, pull again and run `docker compose up -d`.
+
+## Build locally with Compose
+
+From the repository root:
 
 ```fish
 cp .env.example .env

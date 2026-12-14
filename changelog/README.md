@@ -6,6 +6,8 @@ Write each entry as a complete sentence. Start with what users or developers can
 
 Each `v<SemVer>/{en,zh-CN}.md` file contains one [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) version section headed by `## [<SemVer>] - YYYY-MM-DD`, using the actual release date, with `###` subsections. Versions follow SemVer and tags use the `v` prefix required by Go modules.
 
+Before pushing a stable `vX.Y.Z` tag, set `Version` in [`render.go`](../render.go) to `X.Y.Z`. The [image workflow](../.github/workflows/release.yml) checks `h2i version`, publishes `ghcr.io/alonabot/htmlrender` as `X.Y.Z` and `latest` for Linux amd64 and arm64, then tests anonymous pulls. On first publication, make the package public and rerun any failed smoke jobs.
+
 The GitHub Release body contains the English text followed by the Simplified Chinese text, with each version heading replaced by `## English` and `## 简体中文`; the Release title supplies the version. When correcting published notes, update the repository first and regenerate the Release body from the merged text.
 
 [简体中文](README.zh-CN.md) · [v0.1.0](v0.1.0/en.md)

@@ -150,6 +150,8 @@ Other render flags include `--width`, `--height`, `--dpr`, `--clip x,y,width,hei
 
 ## Deploy a shared service
 
+To skip the local build, [deploy the published GHCR image with Compose](docs/deployment.md#use-the-published-image).
+
 ```fish
 set -x HTMLRENDER_TOKEN 'a-secret-you-manage'
 ./bin/h2i serve --listen 127.0.0.1:8999 \

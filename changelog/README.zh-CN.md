@@ -6,6 +6,8 @@
 
 每份 `v<SemVer>/{en,zh-CN}.md` 采用 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 单版本格式，以 `## [<SemVer>] - YYYY-MM-DD` 和实际发行日期开头，分类使用 `###`。版本号遵循 SemVer，标签按 Go 模块要求带 `v` 前缀。
 
+推送正式标签 `vX.Y.Z` 前，将 [`render.go`](../render.go) 的 `Version` 设为 `X.Y.Z`。[镜像工作流](../.github/workflows/release.yml) 校验 `h2i version` 后，为 Linux amd64 和 arm64 发布 `ghcr.io/alonabot/htmlrender` 的 `X.Y.Z` 与 `latest` 标签，再验证匿名拉取。首次发布时将包设为公开，并重跑因可见性失败的冒烟作业。
+
 GitHub Release 正文按英文、简体中文顺序拼接，版本标题分别替换为 `## English`、`## 简体中文`，版本由 Release 顶部标题展示。更正已发布的说明时，先合入源文案，再用同一份内容重新生成 Release 正文。
 
 [English](README.md) · [v0.1.0](v0.1.0/zh-CN.md)
