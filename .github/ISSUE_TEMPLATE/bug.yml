@@ -1,0 +1,35 @@
+name: 缺陷报告 / Bug report
+description: 报告渲染差异或调用失败。Report unexpected output or a failed call.
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: 版本与环境 / Version and environment
+      description: 填写版本或提交、操作系统和架构。Include the version or commit, OS and architecture.
+    validations:
+      required: true
+  - type: input
+    id: rendering
+    attributes:
+      label: 调用方式与引擎 / Entry point and engine
+      description: 说明调用入口和引擎，未知可注明。Specify the entry point and engine, or say which is unknown.
+      placeholder: Go client → h2i serve → Chromium
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 最小输入与复现步骤 / Minimal input and steps
+      description: |
+        用合成数据提供最小 HTML、Markdown 或触发错误的命令，附必要参数和资源。移除密钥、私有地址和个人信息。
+        Use synthetic data. Include minimal HTML, Markdown or a failing command with essential options and assets. Remove secrets, private URLs and personal data.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期与实际结果 / Expected and actual results
+      description: 描述差异，附脱敏后的截图或错误信息。Describe the difference and include a redacted screenshot or error if available.
+    validations:
+      required: true

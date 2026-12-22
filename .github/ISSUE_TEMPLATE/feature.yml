@@ -1,0 +1,27 @@
+name: 功能建议 / Feature request
+description: 描述渲染需求和期望的输出。Describe a rendering need and the desired output.
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: 使用场景 / Use case
+      description: 你想完成什么？现有方式遇到什么限制？What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: input
+    id: rendering
+    attributes:
+      label: 调用方式与引擎 / Entry point and engine
+      description: 填写 Go 库、CLI、HTTP 或 client，以及适用的引擎。Specify the Go library, CLI, HTTP or client and the relevant engine.
+      placeholder: Go (htmlrender.New) → Blitz
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: 最小示例与期望结果 / Minimal example and desired result
+      description: |
+        用最小 HTML、Markdown 或调用示例说明期望效果。请用合成数据，移除密钥、私有地址和个人信息。
+        Show the desired behavior with a small HTML, Markdown or API example. Use synthetic data and remove secrets, private URLs and personal data.
+    validations:
+      required: true
