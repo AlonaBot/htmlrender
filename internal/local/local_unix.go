@@ -89,15 +89,16 @@ func (c Config) Defaults() (Config, error) {
 	return c, nil
 }
 
-// Health 描述当前实例的身份、公开地址和引擎状态。
+// Health 描述当前实例的身份、公开地址、能力和引擎状态。
 type Health struct {
-	Version    string                                            `json:"version"`
-	InstanceID string                                            `json:"instance_id"`
-	ProcessID  int                                               `json:"pid"`
-	Endpoint   string                                            `json:"endpoint"`
-	Config     Config                                            `json:"config"`
-	Engines    map[htmlrender.EngineName]htmlrender.EngineStatus `json:"engines"`
-	Error      string                                            `json:"error,omitempty"`
+	Version      string                                            `json:"version"`
+	InstanceID   string                                            `json:"instance_id"`
+	ProcessID    int                                               `json:"pid"`
+	Endpoint     string                                            `json:"endpoint"`
+	Config       Config                                            `json:"config"`
+	Engines      map[htmlrender.EngineName]htmlrender.EngineStatus `json:"engines"`
+	Capabilities []string                                          `json:"capabilities"`
+	Error        string                                            `json:"error,omitempty"`
 }
 
 // Application 将渲染 Handler、状态与关闭动作交给实例运行器持有。
@@ -364,7 +365,7 @@ func Run(ctx context.Context, config Config, build func() (Application, error), 
 				break
 			}
 		}
-		if err := json.NewEncoder(w).Encode(Health{Version: htmlrender.Version, InstanceID: instanceID, ProcessID: os.Getpid(), Endpoint: endpoint, Config: config, Engines: engines}); err != nil {
+		if err := json.NewEncoder(w).Encode(Health{Version: htmlrender.Version, InstanceID: instanceID, ProcessID: os.Getpid(), Endpoint: endpoint, Config: config, Engines: engines, Capabilities: renderhttp.Capabilities(engines)}); err != nil {
 			slog.Error(fmt.Sprintf("Local service failed to write health response: %v", err))
 		}
 	}
