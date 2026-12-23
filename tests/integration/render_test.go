@@ -6,9 +6,12 @@ import (
 	"bytes"
 	"context"
 	"image/png"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/AlonaBot/htmlrender"
@@ -18,6 +21,42 @@ import (
 	"github.com/AlonaBot/htmlrender/server"
 	card "github.com/AlonaBot/htmlrender/tests/testdata/card"
 )
+
+// TestChromiumResourceErrors 验证图标缺失不影响截图，脚本缺失仍报告状态码和地址。
+func TestChromiumResourceErrors(t *testing.T) {
+	var iconRequested atomic.Bool
+	assets := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/favicon.ico" {
+			iconRequested.Store(true)
+		}
+		http.NotFound(w, req)
+	}))
+	defer assets.Close()
+	r, err := htmlrender.New(htmlrender.Config{DefaultEngine: htmlrender.Chromium, Engines: map[htmlrender.EngineName]htmlrender.EngineConfig{
+		htmlrender.Chromium: {New: chromium.New(os.Getenv("CHROME_BIN"))},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	if _, err := r.Render(t.Context(), htmlrender.Request{BaseURL: assets.URL + "/", HTML: `<link rel="icon" href="/favicon.ico">test`}); err != nil {
+		t.Fatal(err)
+	}
+	if !iconRequested.Load() {
+		t.Fatal("missing icon request")
+	}
+
+	script := assets.URL + "/missing.js"
+	_, err = r.Render(t.Context(), htmlrender.Request{BaseURL: assets.URL + "/", HTML: `<script src="` + script + `"></script>`})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 404 for "+script) {
+		t.Fatalf("expected HTTP 404 for %s, got %v", script, err)
+	}
+}
 
 // TestRendering 验证本地与 HTTP 经两个真实引擎输出一致的尺寸与透明边界。
 func TestRendering(t *testing.T) {

@@ -219,6 +219,7 @@ func (b *Engine) render(ctx context.Context, content htmlrender.Page, restricted
 	}
 	requests := make(map[network.RequestID]string)
 	resourceTypes := make(map[network.RequestID]network.ResourceType)
+	pendingStatuses := make(map[network.RequestID]int64)
 	documentSent := false
 	if err := chromedp.Listen(loading, func(event any) {
 		mutex.Lock()
@@ -250,6 +251,14 @@ func (b *Engine) render(ctx context.Context, content htmlrender.Page, restricted
 		case *network.EventRequestWillBeSent:
 			requests[event.RequestID] = event.Request.URL
 			resourceTypes[event.RequestID] = event.Type
+
+			// 重定向会复用 RequestID，已匹配的状态只处理一次。
+			if status, ok := pendingStatuses[event.RequestID]; ok && event.Type != "" {
+				delete(pendingStatuses, event.RequestID)
+				if event.Type != network.ResourceTypeOther {
+					failures = append(failures, fmt.Sprintf("HTTP %d for %s", status, event.Request.URL))
+				}
+			}
 		case *network.EventLoadingFailed:
 			// 子框架被 CSP 拒绝时没有 BlockedReason，只能按错误文本识别。
 			if restricted && (event.BlockedReason == network.BlockedReasonCsp || event.ErrorText == "net::ERR_BLOCKED_BY_CSP" || event.ErrorText == "net::ERR_BLOCKED_BY_CLIENT") {
@@ -276,10 +285,16 @@ func (b *Engine) render(ctx context.Context, content htmlrender.Page, restricted
 				failures = append(failures, fmt.Sprintf("HTTP %d for %s", event.Response.Status, event.Response.URL))
 			}
 		case *network.EventResponseReceivedExtraInfo:
-			if resourceTypes[event.RequestID] == network.ResourceTypeOther {
+			// CORS 失败可能只有 ExtraInfo 提供状态码，且它可能先于请求事件到达。
+			if event.StatusCode < http.StatusBadRequest {
 				return
 			}
-			if event.StatusCode >= http.StatusBadRequest {
+			switch resourceTypes[event.RequestID] {
+			case "":
+				pendingStatuses[event.RequestID] = event.StatusCode
+			case network.ResourceTypeOther:
+				return
+			default:
 				failures = append(failures, fmt.Sprintf("HTTP %d for %s", event.StatusCode, requests[event.RequestID]))
 			}
 		case *runtime.EventExceptionThrown:
