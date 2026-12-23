@@ -39,11 +39,7 @@ func New(renderer *htmlrender.Renderer, config Config) *Handler {
 				status = http.StatusServiceUnavailable
 			}
 		}
-		capabilities := []string{}
-		if _, ok := engines[htmlrender.Chromium]; ok {
-			capabilities = append(capabilities, "restricted")
-		}
-		writeJSON(w, status, map[string]any{"version": htmlrender.Version, "engines": engines, "capabilities": capabilities})
+		writeJSON(w, status, map[string]any{"version": htmlrender.Version, "engines": engines, "capabilities": renderhttp.Capabilities(engines)})
 	})
 	return h
 }
