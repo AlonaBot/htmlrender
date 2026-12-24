@@ -10,4 +10,4 @@ Before pushing a stable `vX.Y.Z` tag, set `Version` in [`render.go`](../render.g
 
 The GitHub Release body contains the English text followed by the Simplified Chinese text, with each version heading replaced by `## English` and `## 简体中文`; the Release title supplies the version. When correcting published notes, update the repository first and regenerate the Release body from the merged text.
 
-[简体中文](README.zh-CN.md) · [v0.2.0](v0.2.0/en.md) · [v0.1.0](v0.1.0/en.md)
+[简体中文](README.zh-CN.md) · [v0.2.1](v0.2.1/en.md) · [v0.2.0](v0.2.0/en.md) · [v0.1.0](v0.1.0/en.md)

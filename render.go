@@ -32,7 +32,7 @@ type EngineState string
 
 const (
 	// Version 标识渲染库、CLI 与 HTTP 服务的产品版本。
-	Version = "0.2.0"
+	Version = "0.2.1"
 
 	// Blitz 使用静态 HTML/CSS 的 CPU 渲染引擎。
 	Blitz EngineName = "blitz"
