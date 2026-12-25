@@ -215,7 +215,7 @@ make test
 make integration
 ```
 
-`make integration` exercises local/HTTP × Blitz/Chromium with real resources and race detection. It requires Chrome. CI runs these checks on Linux amd64 and uploads the rendered PNGs. macOS arm64 is the local development platform. Platform-specific plugin integration tests belong in the consuming plugin's repository.
+`make integration` exercises local/HTTP × Blitz/Chromium with real resources and race detection. It requires Chrome. Release and manual CI runs execute these checks on Linux amd64 and upload the rendered PNGs. macOS arm64 is the local development platform. Platform-specific plugin integration tests belong in the consuming plugin's repository.
 
 ## License
 

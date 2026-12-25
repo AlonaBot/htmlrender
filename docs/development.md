@@ -74,7 +74,7 @@ Use the README card command for a representative success. A request passes throu
 - Chromium startup errors: inspect the complete startup error and `docker compose logs htmlrender`, browser paths and container settings.
 - `address already in use`: identify the listener and select isolated runtime state and a separate listen address for the test.
 
-The `Rendering and integration` workflow checks repository file scope, Git whitespace, all Go formatting and full-repository golangci-lint, then runs `go vet`, tests, builds, real rendering and container checks and uploads render images. `PR metadata` checks the title, description sections and confirmations using only PR metadata. Workflow configuration defines the automation; actual results belong to the matching head in Actions. Required merge gates depend on repository settings.
+The `Rendering and integration` workflow checks repository file scope, Git whitespace, all Go formatting, `go vet`, full-repository golangci-lint, and pure-Go builds and tests. The native build, real rendering and container checks run only for releases and manual runs, which upload render images. `PR metadata` checks the title, description sections and confirmations using only PR metadata. Workflow configuration defines the automation; actual results belong to the matching head in Actions. Required merge gates depend on repository settings.
 
 ## Deliver changes
 

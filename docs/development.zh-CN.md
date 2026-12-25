@@ -74,7 +74,7 @@ docker compose -p htmlrender-smoke down --volumes
 - Chromium 启动失败：查看完整启动错误与 `docker compose logs htmlrender`，核对镜像中的浏览器路径和容器配置。
 - `address already in use`：查看该实例的监听设置和占用进程，使用独立运行目录与监听地址进行测试。
 
-CI 的 `Rendering and integration` 工作流检查仓库文件范围、Git 空白、全仓 Go 格式与全量 golangci-lint，再运行 `go vet`、测试、构建、真实渲染及容器路径，并上传真实图片。`PR metadata` 检查标题、说明段落和确认清单；它只读取 PR 元数据。工作流配置是自动化入口，实际运行结果以对应 head 的 Actions 为准；远端分支保护由仓库设置决定。
+CI 的 `Rendering and integration` 工作流检查仓库文件范围、Git 空白、全仓 Go 格式、`go vet`、全量 golangci-lint，以及纯 Go 包的构建与测试。原生库构建、真实渲染和容器路径只在发布流程和手动触发时运行，并上传真实图片。`PR metadata` 检查标题、说明段落和确认清单；它只读取 PR 元数据。工作流配置是自动化入口，实际运行结果以对应 head 的 Actions 为准；远端分支保护由仓库设置决定。
 
 ## Git 交付
 
