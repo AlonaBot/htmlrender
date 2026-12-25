@@ -215,7 +215,7 @@ make test
 make integration
 ```
 
-`make integration` 通过真实素材验证本地／HTTP × Blitz／Chromium，并启用 race 检查。该命令需要 Chrome。CI 在 Linux amd64 执行并上传渲染图片；本地开发平台为 macOS arm64。平台专用的插件集成测试由业务插件仓库维护。
+`make integration` 通过真实素材验证本地／HTTP × Blitz／Chromium，并启用 race 检查。该命令需要 Chrome。发布流程和手动触发的 CI 在 Linux amd64 执行并上传渲染图片；本地开发平台为 macOS arm64。平台专用的插件集成测试由业务插件仓库维护。
 
 ## 许可
 

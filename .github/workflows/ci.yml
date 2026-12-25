@@ -1,4 +1,4 @@
-# 验证构建、真实渲染及 Docker 部署。
+# PR 与 main 运行快速代码检查；真实渲染与容器部署只在发布和手动触发时验证。
 name: Rendering and integration
 
 on:
@@ -6,6 +6,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: 待检查的发布 tag
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -17,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - name: Check repository file scope
@@ -47,8 +54,40 @@ jobs:
       - name: Check comment format
         run: go run github.com/AlonaBot/AlonaBot/scripts/commentcheck@v0.6.0-dev.0 .
 
+  code:
+    name: Code checks
+    if: inputs.ref == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      # vet 与 lint 只需 C 头文件，不编译 Rust 静态库；链接它的程序由 linux job 测试。
+      - name: Install fontconfig headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev
+      - name: Run static analysis
+        run: go vet ./...
+      - name: Run golangci-lint on all packages
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          args: --build-tags integration,container
+      - name: Build and test the pure Go packages
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go build . ./client ./server ./engine/chromium ./internal/local
+          go test -count=1 ./tests/integration
+
   linux:
     name: Linux amd64 real renders
+    if: github.event_name == 'workflow_dispatch' || inputs.ref != ''
     runs-on: ubuntu-latest
     env:
       CGO_LDFLAGS: ${{ github.workspace }}/native/blitz-c/target/release/libblitz.a
@@ -57,6 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
@@ -72,11 +112,6 @@ jobs:
       - name: Build the pinned Blitz bridge
         run: |
           cargo build --manifest-path native/blitz-c/Cargo.toml --release --locked --no-default-features --features tls-ring
-      - name: Run golangci-lint on all packages
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: v2.15.0
-          args: --build-tags integration,container
       - name: Build and check the Go packages
         run: |
           go vet ./...
@@ -95,6 +130,7 @@ jobs:
 
   container:
     name: Docker Compose real renders
+    if: github.event_name == 'workflow_dispatch' || inputs.ref != ''
     runs-on: ubuntu-latest
     env:
       HTMLRENDER_TOKEN: container-integration-token
@@ -103,6 +139,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
