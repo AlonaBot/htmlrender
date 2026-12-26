@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # 构建 Go/Rust 渲染服务，并在包含 Chromium 与中文字体的镜像中运行。
-ARG GO_VERSION=1.27.3
+ARG GO_VERSION=1.27.5
 ARG RUST_VERSION=1.95.0
 
 FROM golang:${GO_VERSION}-bookworm AS go-toolchain
